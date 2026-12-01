@@ -220,7 +220,6 @@ class MainActivity : Activity() {
             val body = message.utf8Text ?: ""
             if (Bench.native(this@MainActivity)) {                // proxy on: a system notification
                 Bench.notify(this@MainActivity, "SMS de $from", body)
-                return
             }
             log("SMS de $from : $body")
             bubble(from, body, false)
@@ -493,10 +492,10 @@ class MainActivity : Activity() {
         val body = TextView(this).apply {
             this.text = text; textSize = 16f; setTextIsSelectable(true)
             setPadding(dp(14f), dp(9f), dp(14f), dp(9f)); maxWidth = dp(280f)
-            setTextColor(if (out) Color.WHITE else if (dark) Color.WHITE else Color.rgb(36, 31, 49))
+            setTextColor(Color.WHITE)
             background = GradientDrawable().apply {
                 cornerRadius = dp(18f).toFloat()
-                setColor(if (out) Color.rgb(38, 162, 105) else if (dark) Color.rgb(54, 54, 60) else Color.rgb(228, 228, 232))
+                setColor(if (out) Color.rgb(38, 162, 105) else if (dark) Color.rgb(40, 100, 170) else Color.rgb(53, 132, 228))
             }
         }
         val cap = TextView(this).apply { this.text = "${if (out) "à" else "de"} $peer · $t"; textSize = 11f; alpha = 0.6f }
