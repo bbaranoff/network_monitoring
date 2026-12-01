@@ -3,7 +3,7 @@
 # (abuild dans le chroot natif de pmbootstrap) ; ne pas lancer abuild ici
 # directement, les sources sont dans le dossier parent.
 pkgname=network-monitor
-pkgver=0.11.1
+pkgver=0.11.2
 pkgrel=0
 pkgdesc="Cellular monitor and SIM-less phone for Phosh, client of an osmo-operator node"
 url="https://github.com/bbaranoff/osmo-operator"
