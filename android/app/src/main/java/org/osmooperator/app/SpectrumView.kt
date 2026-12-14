@@ -15,6 +15,7 @@ import android.util.AttributeSet
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
 
@@ -80,15 +81,13 @@ class SpectrumView(context: Context, attrs: AttributeSet?) : View(context, attrs
             for (k in a until min(b, n)) m = max(m, psd[k])
             m
         }
-        val sorted = c.sortedArray()
-        val floor = sorted[cols / 10] - 4
-        val top = sorted[cols - 1] + 4
-        // IMMEDIATE ATTACK, SLOW RELEASE: smoothed both ways, the scale lagged
-        // behind a burst (uplink) - clipped trace, peak label off the axis.
-        val t2 = max(top, floor + 20)
-        hi = if (t2 > hi) t2 else hi + (t2 - hi) * 0.05
-        lo = if (floor < lo) floor else lo + (floor - lo) * 0.05
-        val range = max(1.0, hi - lo)
+        // A FIXED SCALE, the one of the web page (osmo-web): 80 dB under a top of 40 dB at least,
+        // the same for both carriers. A silent carrier lies at the bottom and a call rises out of
+        // it as the bell of the GMSK; fitted to the noise, as before, the noise filled the screen
+        // and the bell drowned in it. The top only moves up for a stronger carrier.
+        hi = max(TOP_DB, ceil((c.maxOrNull() ?: TOP_DB) / 10) * 10)
+        lo = hi - RANGE_DB
+        val range = RANGE_DB
         trace = FloatArray(cols) { i -> ((c[i] - lo) / range).coerceIn(0.0, 1.0).toFloat() }
         hold = if (hold.size == cols) FloatArray(cols) { i -> max(hold[i] * 0.985f, trace[i]) } else trace.copyOf()
         System.arraycopy(pixels, 0, pixels, cols, cols * (rows - 1))
@@ -165,6 +164,9 @@ class SpectrumView(context: Context, attrs: AttributeSet?) : View(context, attrs
     }
 
     companion object {
+        private const val TOP_DB = 40.0
+        private const val RANGE_DB = 80.0
+
         private fun alpha(c: Int, a: Int) = Color.argb(a, Color.red(c), Color.green(c), Color.blue(c))
 
         /** Turbo (Google), polynomial approximation. */

@@ -1,2 +1,7 @@
 __pycache__/
 *.pyc
+
+# Android build outputs
+android/.gradle/
+android/app/build/
+android/build/

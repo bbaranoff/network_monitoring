@@ -60,7 +60,10 @@ import android.telephony.TelephonyManager
 import android.provider.Settings
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.GestureDetector
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.inputmethod.InputMethodManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
@@ -232,6 +235,23 @@ class MainActivity : Activity() {
             tick()
             ui.postDelayed(this, 300)
         }
+    }
+
+    // A DOUBLE TAP, anywhere, folds the keyboard away: it hides half of the screen (the tabs, the
+    // spectrum) and Android gives no key for it on every phone. The touch still goes to the views.
+    private val keyboardTap by lazy {
+        GestureDetector(this, object : GestureDetector.SimpleOnGestureListener() {
+            override fun onDoubleTap(e: MotionEvent): Boolean {
+                val v = currentFocus ?: window.decorView
+                (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(v.windowToken, 0)
+                return false
+            }
+        })
+    }
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        keyboardTap.onTouchEvent(ev)
+        return super.dispatchTouchEvent(ev)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
