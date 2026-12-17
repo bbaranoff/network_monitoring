@@ -11,6 +11,18 @@ banc** (osmo-egprs-web), qui fait tourner tshark sur l'hôte et les pousse par
 WebSocket : depuis la VM l'hôte est `10.0.2.2`, l'appli s'y branche toute
 seule.
 
+## 0.13 (Android) : c54x.org, le nœud par défaut
+
+Au démarrage, sans session, l'appli ouvre la porte de **c54x.org** : « Continuer avec Google »,
+« Continuer avec GitHub » (dans le navigateur du téléphone, un Custom Tab, qui revient dans l'appli par
+`c54x://auth`), ou l'identifiant et le mot de passe reçus par mail ; « Créer un compte » demande ce mail
+directement au Worker de c54x.org, depuis l'appli. Connecté, l'onglet **c54x** montre le moniteur (la
+console web `m.c54x.org/web/`, avec la session de l'appli). « Se déconnecter » est dans le menu ⋮ et
+dans Compte. « Utiliser un autre nœud » garde l'appli d'avant (nœud local, WireGuard), sans compte.
+Le QR code de l'inscription sur le site (`https://c54x.org/app/login?u=<identifiant>`) ouvre l'appli sur
+cette porte, l'identifiant rempli ; sans l'appli, il la télécharge. Les secrets OAuth restent dans le Worker
+(`c54x-auth`) ; l'appli n'a que la session (12 h), chiffrée par une clé du Keystore Android.
+
 ## 0.3 puis 0.4 : le moniteur devient un poste du réseau
 
 Cinq onglets : **Téléphone**, **Messages**, **Radio**, **Nœud**, **Compte**.

@@ -49,6 +49,28 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <!-- The door of c54x.org, the default node (LoginActivity.kt): back from Google / GitHub
+             (c54x://auth), and the QR code of the sign-up (https://c54x.org/app/login?u=..., an App
+             Link checked against https://c54x.org/.well-known/assetlinks.json; c54x://login?u=...). -->
+        <activity
+            android:name=".LoginActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="c54x" android:host="auth" />
+                <data android:scheme="c54x" android:host="login" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="c54x.org" android:pathPrefix="/app/login" />
+            </intent-filter>
+        </activity>
         <receiver android:name=".SmsReceiver" android:exported="true"
             android:permission="android.permission.BROADCAST_SMS">
             <intent-filter android:priority="999">

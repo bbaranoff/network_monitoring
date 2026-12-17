@@ -127,7 +127,19 @@
                     <TextView android:id="@+id/proxy_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="12dp" android:textIsSelectable="true"/>
                 </LinearLayout>
                 <LinearLayout android:id="@+id/panel_account" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Nœud : IP locale, WireGuard ou VPS" android:textStyle="bold"/>
+                    <!-- c54x.org, the default node, first -->
+                    <LinearLayout android:id="@+id/c54x_card" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="14dp" android:layout_marginTop="8dp" android:layout_marginBottom="14dp">
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
+                            <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="c54x.org" android:textSize="22sp" android:textStyle="bold" android:textColor="#FF7A00"/>
+                            <TextView android:id="@+id/c54x_badge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="★ nœud par défaut" android:textStyle="bold" android:textColor="#FFFFFF" android:textSize="12sp" android:paddingLeft="10dp" android:paddingRight="10dp" android:paddingTop="3dp" android:paddingBottom="3dp"/>
+                        </LinearLayout>
+                        <TextView android:id="@+id/c54x_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="6dp" android:text="Non connecté"/>
+                        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                            <Button android:id="@+id/btn_c54x_monitor" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Ouvrir le moniteur" android:textAllCaps="false"/>
+                            <Button android:id="@+id/btn_c54x_auth" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Se connecter" android:textAllCaps="false"/>
+                        </LinearLayout>
+                    </LinearLayout>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Autre nœud : IP locale, WireGuard ou VPS" android:textStyle="bold"/>
                     <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                         <EditText android:id="@+id/node" android:layout_width="0dp" android:layout_height="wrap_content" android:hint="192.168.1.20" android:inputType="textUri" android:layout_weight="1"/>
                         <Button android:id="@+id/btn_node" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="OK" android:textAllCaps="false"/>
@@ -159,6 +171,20 @@
             </LinearLayout>
         </ScrollView>
         
+
+        <!-- THE MONITOR of c54x.org, the default node: its web console (m.c54x.org/web/) with the session of the app -->
+        <LinearLayout android:id="@+id/panel_monitor" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="12dp" android:paddingRight="4dp">
+                <TextView android:id="@+id/monitor_badge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="★ c54x.org" android:textStyle="bold" android:textColor="#FFFFFF" android:textSize="13sp" android:paddingLeft="10dp" android:paddingRight="10dp" android:paddingTop="3dp" android:paddingBottom="3dp"/>
+                <TextView android:id="@+id/monitor_who" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="12sp" android:paddingLeft="8dp" android:singleLine="true" android:ellipsize="end"/>
+                <Button android:id="@+id/monitor_reload" style="?android:attr/borderlessButtonStyle" android:layout_width="44dp" android:layout_height="44dp" android:minWidth="44dp" android:text="↻" android:textSize="20sp" android:textAllCaps="false" android:contentDescription="Recharger"/>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/monitor_out" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp" android:visibility="gone">
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="c54x.org est le nœud par défaut : connecte-toi (Google, GitHub ou ton e-mail) et son moniteur s'ouvre ici." android:textSize="16sp"/>
+                <Button android:id="@+id/monitor_signin" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Se connecter à c54x.org" android:textAllCaps="false" android:layout_marginTop="12dp"/>
+            </LinearLayout>
+            <FrameLayout android:id="@+id/monitor_box" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
+        </LinearLayout>
 
         <LinearLayout android:id="@+id/panel_frames" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
             <TextView android:id="@+id/frames_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="" android:textSize="12sp" android:paddingLeft="12dp" android:paddingRight="12dp"/>
@@ -193,6 +219,7 @@
     
 
     <LinearLayout android:id="@+id/tabbar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/tab_monitor" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="c54x" android:textStyle="bold" android:textAllCaps="false" android:textSize="12sp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_phone" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Tél." android:textAllCaps="false" android:textSize="12sp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_messages" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Messages" android:textAllCaps="false" android:textSize="12sp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_radio" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Radio" android:textAllCaps="false" android:textSize="12sp" android:paddingLeft="2dp" android:paddingRight="2dp"/>

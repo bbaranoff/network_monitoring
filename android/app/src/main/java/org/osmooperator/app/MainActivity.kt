@@ -76,6 +76,9 @@ import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -137,6 +140,8 @@ class MainActivity : Activity() {
     private lateinit var radioCells: TextView
 
     private var tab = "phone"
+    private var gated = false               // no session yet: the door (LoginActivity) instead of this screen
+    private var monitor: WebView? = null    // the monitor of c54x.org, made when first shown
     private var radioPage = "cell"          // cell | frames | log
     private var nodePage = 0                // index in nodePages
     private var frameSource: FrameSource? = null
@@ -267,6 +272,14 @@ class MainActivity : Activity() {
         dark = th == 1 || (th == 2 && night)
         setTheme(if (dark) R.style.Telco else R.style.TelcoLight)
         super.onCreate(savedInstanceState)
+        // c54x.org, THE DEFAULT NODE: without a session (and unless « another node, without an account » was
+        // chosen), its sign-in comes first. Not while a call of the bench is up: that one must show here.
+        if (!Session.valid(this) && !prefs.getBoolean("sans_compte", false) && (Bench.core?.callsNb ?: 0) == 0) {
+            gated = true
+            startActivity(Intent(this, LoginActivity::class.java).setData(intent?.data))
+            finish()
+            return
+        }
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(R.layout.main)
         // The background: the two wallpapers of the osmo-operator desktop, cropped
@@ -311,6 +324,19 @@ class MainActivity : Activity() {
         }
         // The overflow menu: the c54x.org door and pages, plus "À propos".
         findViewById<Button>(R.id.btn_menu).setOnClickListener { v -> siteMenu(v) }
+        // c54x.org, the default node: the monitor tab, its card in Compte, the orange badges
+        val pillBg = { GradientDrawable().apply { cornerRadius = dp(12f).toFloat(); setColor(Color.rgb(255, 122, 0)) } }
+        findViewById<View>(R.id.monitor_badge).background = pillBg()
+        findViewById<View>(R.id.c54x_badge).background = pillBg()
+        findViewById<View>(R.id.c54x_card).background = GradientDrawable().apply {
+            cornerRadius = dp(20f).toFloat(); setColor(Color.argb(if (dark) 60 else 40, 255, 122, 0))
+            setStroke(dp(1.5f), Color.rgb(255, 122, 0))
+        }
+        findViewById<Button>(R.id.tab_monitor).setOnClickListener { show("monitor") }
+        findViewById<Button>(R.id.monitor_reload).setOnClickListener { loadMonitor(true) }
+        findViewById<Button>(R.id.monitor_signin).setOnClickListener { signIn() }
+        findViewById<Button>(R.id.btn_c54x_monitor).setOnClickListener { show("monitor") }
+        findViewById<Button>(R.id.btn_c54x_auth).setOnClickListener { if (Session.valid(this)) signOut() else signIn() }
         btnAnswer = findViewById(R.id.btn_answer)
         btnHangup = findViewById(R.id.btn_hangup)
         node = findViewById(R.id.node)
@@ -444,10 +470,18 @@ class MainActivity : Activity() {
         node.setText(host)
         if (enrolled) register()
         applyMode()
-        // first run: the quick start takes the screen
-        show(if (!prefs.getBoolean("quick_done", false)) "quick" else if (mode == 0 || enrolled) "phone" else "radio")
+        // signed in to c54x.org: its monitor first; else, first run: the quick start takes the screen
+        show(if (Session.valid(this) && (Bench.core?.callsNb ?: 0) == 0) "monitor"
+            else if (!prefs.getBoolean("quick_done", false)) "quick" else if (mode == 0 || enrolled) "phone" else "radio")
         if (host.isNotEmpty()) trunk(null)
         netNote()
+    }
+
+    /** Back from the door (LoginActivity), signed in: the monitor. */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("moniteur", false)) { monitorFor = ""; show("monitor") }
     }
 
     override fun onResume() {
@@ -475,6 +509,8 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        if (gated) { super.onDestroy(); return }
+        monitor?.destroy()
         frameSource?.stop()
         core.removeListener(listener)
         if (!enrolled) { core.stop(); Bench.core = null }       // an account: the stack outlives the screen
@@ -544,7 +580,9 @@ class MainActivity : Activity() {
     /** The overflow menu: c54x.org sign-in and pages, and "À propos". */
     private fun siteMenu(anchor: View) {
         val m = PopupMenu(this, anchor)
-        val signin = m.menu.add("Se connecter à c54x.org")
+        val signed = Session.valid(this)
+        val signin = m.menu.add(if (signed) "Moniteur c54x.org" else "Se connecter à c54x.org")
+        val signout = if (signed) m.menu.add("Se déconnecter (${Session.email(this)})") else null
         val home = m.menu.add("c54x.org — Accueil")
         val wiki = m.menu.add("Wiki")
         val git = m.menu.add("Git")
@@ -552,7 +590,8 @@ class MainActivity : Activity() {
         val about = m.menu.add("À propos")
         m.setOnMenuItemClickListener { item ->
             when (item) {
-                signin -> openUrl("https://c54x.org/web/_auth/")
+                signin -> if (signed) show("monitor") else signIn()
+                signout -> signOut()
                 home -> openUrl("https://c54x.org/")
                 wiki -> openUrl("https://c54x.org/wiki/")
                 git -> openUrl("https://c54x.org/git/")
@@ -567,7 +606,7 @@ class MainActivity : Activity() {
     private fun aboutDialog() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Network Monitor")
-            .setMessage("Version 0.12.0\n\n" +
+            .setMessage("Version 0.13.0\n\n" +
                 "Un téléphone du banc osmo-operator : radio vue par Android, " +
                 "trames LAPDm / DTAP / S1AP du tableau de bord, et le nœud lui-même.\n\n" +
                 "c54x.org · GPL-3.0")
@@ -582,6 +621,73 @@ class MainActivity : Activity() {
         } catch (e: Exception) {
             android.widget.Toast.makeText(this, "Impossible d'ouvrir $url", android.widget.Toast.LENGTH_SHORT).show()
         }
+    }
+
+    // ── c54x.org, the default node: sign-in, monitor, sign-out ─────────────
+    private var monitorFor = ""             // the session the monitor was loaded with
+
+    private fun signIn() { startActivity(Intent(this, LoginActivity::class.java)) }
+
+    private fun signOut() {
+        val v = Session.value(this)
+        thread { Session.signOutRemote(v) }
+        Session.clear(this)
+        monitor?.let { it.stopLoading(); it.loadUrl("about:blank") }
+        monitorFor = ""
+        prefs.edit().putBoolean("sans_compte", false).apply()
+        android.widget.Toast.makeText(this, "Déconnecté de c54x.org", android.widget.Toast.LENGTH_SHORT).show()
+        c54xNote()
+        signIn()
+    }
+
+    private fun c54xNote() {
+        val on = Session.valid(this)
+        findViewById<TextView>(R.id.c54x_state).text = if (on) "Connecté : ${Session.email(this)}\n" +
+            "Session valable jusqu'à ${SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(Session.expires(this)))}"
+            else "Non connecté. Google, GitHub ou ton e-mail : le moniteur de c54x.org s'ouvre."
+        findViewById<Button>(R.id.btn_c54x_auth).text = if (on) "Se déconnecter" else "Se connecter"
+    }
+
+    /** The monitor: the web console of c54x.org (m.c54x.org/web/), the session set as its cookie. */
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun loadMonitor(force: Boolean) {
+        val v = Session.value(this)
+        vis(R.id.monitor_out, v == null)
+        vis(R.id.monitor_box, v != null)
+        findViewById<TextView>(R.id.monitor_who).text = if (v != null) Session.email(this) else "non connecté"
+        if (v == null) return
+        val w = monitor ?: WebView(this).also { wv ->
+            wv.settings.javaScriptEnabled = true            // the console is a web app (and Anubis asks for JS)
+            wv.settings.domStorageEnabled = true
+            wv.setBackgroundColor(Color.TRANSPARENT)
+            wv.webViewClient = object : WebViewClient() {
+                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                    val u = req.url
+                    val ours = u.scheme == "https" && (u.host == "c54x.org" || u.host == "m.c54x.org")
+                    val path = u.path ?: ""
+                    return when {
+                        ours && path.startsWith("/web/_auth/signout") -> { signOut(); true }
+                        // the door again: the session is over (12 h). Google refuses a WebView: the app's own door
+                        ours && path.startsWith("/web/_auth") -> { Session.clear(this@MainActivity); monitorFor = ""; signIn(); true }
+                        ours && (path.startsWith("/web") || path.startsWith("/.within.website/")) -> false
+                        else -> { openUrl(u.toString()); true }
+                    }
+                }
+            }
+            findViewById<android.widget.FrameLayout>(R.id.monitor_box).addView(wv,
+                android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            monitor = wv
+        }
+        if (force || monitorFor != v) {
+            Session.applyCookie(this)
+            monitorFor = v
+            if (force && w.url?.startsWith(Session.MONITOR.removeSuffix("web/")) == true) w.reload() else w.loadUrl(Session.MONITOR)
+        }
+    }
+
+    override fun onBackPressed() {
+        val w = monitor
+        if (tab == "monitor" && w != null && w.canGoBack()) w.goBack() else super.onBackPressed()
     }
 
     private fun showStatus() {
@@ -627,7 +733,7 @@ class MainActivity : Activity() {
     private fun show(name: String) {
         tab = name
         val framesOn = name == "radio" && radioPage == "frames"
-        vis(R.id.scroll, name != "messages" && !framesOn)
+        vis(R.id.scroll, name != "messages" && name != "monitor" && !framesOn)
         vis(R.id.panel_frames, framesOn)
         vis(R.id.panel_messages, name == "messages")
         vis(R.id.panel_quick, name == "quick")
@@ -638,6 +744,9 @@ class MainActivity : Activity() {
         vis(R.id.panel_log, name == "radio" && radioPage == "log")
         vis(R.id.panel_node, name == "node")
         vis(R.id.panel_account, name == "account")
+        vis(R.id.panel_monitor, name == "monitor")
+        if (name == "monitor") loadMonitor(false)
+        if (name == "account") c54xNote()
         vis(R.id.panel_proxy, name == "proxy")
         if (name == "proxy") { proxyNote(); natifNote(); btNote() }
         vis(R.id.nav_radio, name == "radio")
