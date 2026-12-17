@@ -62,6 +62,14 @@ class LoginActivity : Activity() {
     private var busy = false
 
     private val ORANGE = Color.rgb(255, 122, 0)
+    // v0.23: the account this screen signs in - "" (the app's) or "b" (the second account of « Deux comptes »)
+    private var slot = ""
+
+    private fun takeSlot(i: Intent?) {
+        if (i?.hasExtra("slot") == true) { slot = i.getStringExtra("slot") ?: ""; Session.setLoginSlot(this, slot) }
+        else if (i?.data != null) slot = Session.loginSlot(this)          // back from the browser, or a QR code
+        else { slot = ""; Session.setLoginSlot(this, "") }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         val prefs = getSharedPreferences("compte", MODE_PRIVATE)
@@ -70,6 +78,7 @@ class LoginActivity : Activity() {
         dark = th == 1 || (th == 2 && night)
         setTheme(if (dark) R.style.Telco else R.style.TelcoLight)
         super.onCreate(savedInstanceState)
+        takeSlot(intent)
         window.setBackgroundDrawable(CoverDrawable(BitmapFactory.decodeResource(resources,
             if (dark) R.drawable.fond_sombre else R.drawable.fond_clair)))
         setContentView(build())
@@ -81,6 +90,7 @@ class LoginActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        takeSlot(intent)
         handle(intent)
     }
 
@@ -153,7 +163,8 @@ class LoginActivity : Activity() {
             background = GradientDrawable().apply { cornerRadius = dp(14f).toFloat(); setColor(ORANGE) }
         }
         card.addView(badge, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(6f) })
-        card.add(label("Le moniteur du banc GSM de c54x.org : connecte-toi, il s'ouvre.", 15f), 12f)
+        card.add(label(if (slot.isNotEmpty()) "Deuxième compte (« Deux comptes » du Téléphone) : connecte l'autre compte c54x.org."
+            else "Le moniteur du banc GSM de c54x.org : connecte-toi, il s'ouvre.", 15f), 12f)
         note = TextView(this).apply {
             textSize = 15f; setTextColor(fg); visibility = View.GONE
             setPadding(dp(14f), dp(10f), dp(14f), dp(10f))
@@ -295,7 +306,7 @@ class LoginActivity : Activity() {
         busy(true); say("Connexion…")
         call("api/login", JSONObject().put("user", u).put("password", p)) { code, d ->
             busy(false)
-            if (code == 200 && d != null && d.optBoolean("ok") && Session.save(this, d)) {
+            if (code == 200 && d != null && d.optBoolean("ok") && Session.save(this, d, slot)) {
                 password.setText("")
                 return@call done(d.optString("numero"))
             }
@@ -362,7 +373,7 @@ class LoginActivity : Activity() {
         busy(true); say("Connexion à c54x.org…")
         call("api/jeton", JSONObject().put("jeton", j)) { c, d ->
             busy(false)
-            if (c == 200 && d != null && d.optBoolean("ok") && Session.save(this, d)) {
+            if (c == 200 && d != null && d.optBoolean("ok") && Session.save(this, d, slot)) {
                 Toast.makeText(this, "Connecté à c54x.org", Toast.LENGTH_SHORT).show()
                 return@call done("")
             }
@@ -388,7 +399,7 @@ class LoginActivity : Activity() {
                 busy(true); say("Connexion…")
                 call("api/exchange", JSONObject().put("code", code).put("verifier", v)) { c, d ->
                     busy(false)
-                    if (c == 200 && d != null && d.optBoolean("ok") && Session.save(this, d)) done("")
+                    if (c == 200 && d != null && d.optBoolean("ok") && Session.save(this, d, slot)) done("")
                     else say(if (c == -1) "c54x.org ne répond pas." else "Connexion expirée : recommence.")
                 }
             }
@@ -404,6 +415,7 @@ class LoginActivity : Activity() {
     }
 
     private fun done(numero: String) {
+        Session.setLoginSlot(this, "")
         val m = Intent(this, MainActivity::class.java).putExtra("moniteur", true)
             .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP)
         if (numero.isNotEmpty()) m.putExtra("numero", numero)
@@ -412,6 +424,7 @@ class LoginActivity : Activity() {
     }
 
     private fun withoutAccount() {
+        if (slot.isNotEmpty()) { Session.setLoginSlot(this, ""); finish(); return }     // the second account: nothing to skip
         getSharedPreferences("compte", MODE_PRIVATE).edit().putBoolean("sans_compte", true).apply()
         startActivity(Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP))
         finish()

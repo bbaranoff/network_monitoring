@@ -22,7 +22,7 @@ import java.net.URL
 object C54x {
     const val WEB = "https://m.c54x.org/web/"
     const val API = WEB + "api/"
-    const val UA = "NetworkMonitor-Android/0.22.0"
+    const val UA = "NetworkMonitor-Android/0.23.0"
 
     class Reply(val code: Int, val text: String) {
         val json: JSONObject? get() = try { JSONObject(text) } catch (e: Exception) { null }
@@ -35,16 +35,17 @@ object C54x {
             else "c54x.org répond HTTP $code"
     }
 
-    fun cookie(c: Context): String = Session.value(c)?.let { "g_s2=$it; g_vis=1" } ?: "g_vis=1"
+    /** slot: the session of the app ("") or the second account of « Deux comptes » ("b"), see Session. */
+    fun cookie(c: Context, slot: String = ""): String = Session.value(c, slot)?.let { "g_s2=$it; g_vis=1" } ?: "g_vis=1"
 
     /** GET (body null) or POST on the console's API; off the main thread. */
-    fun call(c: Context, path: String, body: JSONObject? = null, timeout: Int = 8000): Reply {
+    fun call(c: Context, path: String, body: JSONObject? = null, timeout: Int = 8000, slot: String = ""): Reply {
         val h = URL(API + path).openConnection() as HttpURLConnection
         h.instanceFollowRedirects = false
         h.connectTimeout = timeout; h.readTimeout = timeout
         h.setRequestProperty("User-Agent", UA)
         h.setRequestProperty("Accept", "application/json")
-        h.setRequestProperty("Cookie", cookie(c))
+        h.setRequestProperty("Cookie", cookie(c, slot))
         if (body != null) {
             h.requestMethod = "POST"; h.doOutput = true
             h.setRequestProperty("Content-Type", "application/json")
