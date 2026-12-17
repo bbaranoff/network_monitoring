@@ -58,6 +58,10 @@ object Bench {
     val links = HashMap<Call, BenchConnection>()
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences("compte", Context.MODE_PRIVATE)
+
+    /** The media of a call: SRTP for the c54x.org telephone (Asterisk asks it), plain RTP on a LAN node. */
+    fun media(ctx: Context) = if (prefs(ctx).getBoolean("sip_srtp", false)) org.linphone.core.MediaEncryption.SRTP
+        else org.linphone.core.MediaEncryption.None
     fun native(ctx: Context) = prefs(ctx).getBoolean("natif", false)
 
     /** The native Phone app really has the calls: proxy on AND the account enabled
@@ -101,7 +105,7 @@ object Bench {
             return
         }
         val params = c.createCallParams(null)
-        params?.mediaEncryption = org.linphone.core.MediaEncryption.None
+        params?.mediaEncryption = media(ctx)
         appDialing = true
         val call = try {
             if (params == null) c.inviteAddress(to) else c.inviteAddressWithParams(to, params)

@@ -11,6 +11,45 @@ banc** (osmo-egprs-web), qui fait tourner tshark sur l'hôte et les pousse par
 WebSocket : depuis la VM l'hôte est `10.0.2.2`, l'appli s'y branche toute
 seule.
 
+## 0.17 (Android) : deux connexions en une — Le téléphone de l'appli
+
+Connecté à c54x.org (QR code de la console, mot de passe, Google, GitHub), l'appli demande aussi son
+téléphone : `POST https://m.c54x.org/web/api/sip` avec la session (le Worker le passe à osmo-web comme
+le reste de `/web/api/`). osmo-web (`osmo_web_visiteurs.tel`) crée le compte SIP de l'utilisateur la
+première fois — numéro `N8XXXX` (son mobile GSM émulé est `N9XXXX`), mot de passe aléatoire gardé dans
+`/var/lib/osmo-web/sip.json` (600) — écrit `/etc/asterisk/pjsip_c54x_tel.conf` et
+`extensions_c54x_tel.conf` (640, asterisk), les inclut (`#tryinclude`) et recharge Asterisk. L'appli le
+garde (mot de passe scellé par le Keystore) et s'enregistre aussitôt ; la déconnexion de c54x.org l'oublie.
+Réponse 404 (service fermé) : rien ne change.
+
+**Fermé par défaut** (`OSMO_WEB_SIP=1` dans l'environnement d'osmo-web pour l'ouvrir). Avant, sur le VPS :
+
+- un nom **non proxifié** par Cloudflare (nuage gris) : `sip.c54x.org` → IP du VPS (Cloudflare ne relaie
+  ni SIP/TLS ni RTP ; le SDK Linphone de l'appli ne fait pas de WebSocket : pas de `wss://` possible) ;
+- un certificat Let's Encrypt pour ce nom (`certbot certonly --standalone -d sip.c54x.org` ou DNS-01),
+  lisible par asterisk, renouvelé avec `asterisk -rx "module reload res_pjsip.so"` en deploy-hook ;
+- dans `pjsip.conf`, le transport TLS (le nom attendu par `OSMO_WEB_SIP_TRANSPORT`) :
+
+```
+[transport-tls]
+type=transport
+protocol=tls
+bind=0.0.0.0:5061
+cert_file=/etc/asterisk/keys/sip.c54x.org/fullchain.pem
+priv_key_file=/etc/asterisk/keys/sip.c54x.org/privkey.pem
+method=tlsv1_2
+allow_reload=yes
+; derrière un NAT seulement : external_media_address / external_signaling_address = IP publique
+```
+
+- `rtp.conf` : `rtpstart=10000`, `rtpend=10999` (une plage étroite) ;
+- pare-feu : TCP 5061 et UDP 10000-10999 ouverts ; **UDP/TCP 5060 restent fermés à Internet**
+  (le banc, les nœuds WireGuard et `gsm_msc` continuent sur `transport-udp`) ;
+- fail2ban, jail `asterisk` sur `/var/log/asterisk/security` (activer `security => security` dans
+  `logger.conf`) ;
+- les comptes n'ont que le contexte `[c54x_tel]` : entre eux, vers le GSM du banc (`N001XX`) et les
+  mobiles des visiteurs (`N9XXXX`), **jamais vers le trunk** ; médias SRTP (SDES) obligatoires.
+
 ## 0.13 (Android) : c54x.org, le nœud par défaut
 
 Au démarrage, sans session, l'appli ouvre la porte de **c54x.org** : « Continuer avec Google »,

@@ -7,6 +7,8 @@
 //   GET  .../api/journaux     [{i, inst, groupe, nom, absent}]     GET .../api/journal?i=I   {"texte", "source"}
 //   GET  .../api/evenements   the frames, as Server-Sent Events ({"type":"packet","data":{...}}, the dashboard's format)
 //   POST .../api/vty {port, cmd} {"texte"}   POST .../api/banc {action}   (the administrator; « show ... » for the others)
+//   POST .../api/sip {}       HIS SIP account (v0.17, « two sign-ins in one »): {ok, msisdn, sip_user, sip_password,
+//                              sip_domain, sip_port, sip_transport: "tls", srtp: true}; 404: no telephone on this node
 // The cookie: g_s2 (the session) and g_vis=1 (the read-only visitor of the Worker, no secret in it): without an
 // account, or with a session the Worker no longer takes, the reads above still pass.
 package org.osmooperator.app
@@ -20,7 +22,7 @@ import java.net.URL
 object C54x {
     const val WEB = "https://m.c54x.org/web/"
     const val API = WEB + "api/"
-    const val UA = "NetworkMonitor-Android/0.16.1"
+    const val UA = "NetworkMonitor-Android/0.17.0"
 
     class Reply(val code: Int, val text: String) {
         val json: JSONObject? get() = try { JSONObject(text) } catch (e: Exception) { null }
@@ -79,5 +81,49 @@ object C54x {
     fun lanNode(c: Context): String? {
         val n = prefs(c).getString("node", "")?.trim() ?: ""
         return if (n.isNotEmpty() && n != Session.NODE && admin(c)) n else null
+    }
+
+    // ── the telephone (v0.17): the same sign-in gives the SIP account ──────────────────────────────
+    /** Asks c54x.org for the SIP account of the session (POST api/sip) and keeps it in « compte » under the keys of
+     *  the enrolment (sip_user, sip_domain...), the password sealed by the Keystore (sip_password_box) and
+     *  c54x_tel = true. Never over an account of a LAN node (enrolment, direct account). Off the main thread.
+     *  true: a new or changed account (to register); false: nothing new; null: c54x.org has no telephone
+     *  (404, older osmo-web: the app keeps its behaviour) or does not answer. */
+    fun tel(c: Context): Boolean? {
+        val p = prefs(c)
+        if (!Session.valid(c) || (p.contains("sip_user") && !p.getBoolean("c54x_tel", false))) return null
+        val r = try { call(c, "sip", org.json.JSONObject(), 10000) } catch (e: Exception) { return null }
+        val d = r.json
+        if (!r.ok || d == null || !d.optBoolean("ok") || d.optString("sip_user").isEmpty()) return null
+        val user = d.optString("sip_user")
+        val domain = d.optString("sip_domain", Session.NODE)
+        val port = d.optInt("sip_port", 5061)
+        val transport = d.optString("sip_transport", "tls")
+        val pw = d.optString("sip_password")
+        val same = p.getBoolean("c54x_tel", false) && p.getString("sip_user", "") == user &&
+            p.getString("sip_domain", "") == domain && p.getInt("sip_port", 0) == port &&
+            p.getString("sip_transport", "") == transport && telPassword(c) == pw
+        if (same) return false
+        p.edit().putBoolean("c54x_tel", true)
+            .putString("msisdn", d.optString("msisdn", user)).putString("sip_user", user)
+            .putString("sip_password_box", Session.seal(pw)).remove("sip_password")
+            .putString("sip_domain", domain).putInt("sip_port", port).putString("sip_transport", transport)
+            .putBoolean("sip_srtp", d.optBoolean("srtp", false)).apply()
+        return true
+    }
+
+    /** The SIP password: sealed (the c54x.org telephone) or as an enrolment of a LAN node kept it. */
+    fun telPassword(c: Context): String {
+        val p = prefs(c)
+        return p.getString("sip_password_box", null)?.let { Session.open(it) } ?: p.getString("sip_password", "") ?: ""
+    }
+
+    /** Signing out of c54x.org: its telephone goes too (an account of a LAN node stays). */
+    fun telForget(c: Context): Boolean {
+        val p = prefs(c)
+        if (!p.getBoolean("c54x_tel", false)) return false
+        p.edit().remove("c54x_tel").remove("msisdn").remove("sip_user").remove("sip_password_box").remove("sip_password")
+            .remove("sip_domain").remove("sip_port").remove("sip_transport").remove("sip_srtp").apply()
+        return true
     }
 }

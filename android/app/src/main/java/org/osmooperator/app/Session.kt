@@ -48,12 +48,13 @@ object Session {
         return g.generateKey()
     }
 
-    private fun seal(text: String): String {
+    /** Sealed by the key of the Keystore (the SIP password of the c54x.org telephone uses it too). */
+    fun seal(text: String): String {
         val c = Cipher.getInstance("AES/GCM/NoPadding"); c.init(Cipher.ENCRYPT_MODE, key())
         return Base64.encodeToString(c.iv, Base64.NO_WRAP) + ":" + Base64.encodeToString(c.doFinal(text.toByteArray()), Base64.NO_WRAP)
     }
 
-    private fun open(box: String): String? = try {
+    fun open(box: String): String? = try {
         val (iv, ct) = box.split(":", limit = 2)
         val c = Cipher.getInstance("AES/GCM/NoPadding")
         c.init(Cipher.DECRYPT_MODE, key(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))

@@ -23,6 +23,12 @@
 //
 //   ws://<node>:8080/                   the frames (dashboard, tshark on the node)
 //
+// v0.17 - TWO SIGN-INS IN ONE: signed in to c54x.org (QR code of the console, password, Google, GitHub), the app
+// asks c54x.org for its telephone too (C54x.tel: POST m.c54x.org/web/api/sip with the session), which answers the
+// enrolment's contract above with "sip_transport": "tls", "sip_port": 5061 and "srtp": true. The account is kept
+// as an enrolled one (sip_user...), its password sealed by the Keystore, and registered at once; signing out of
+// c54x.org forgets it. A 404 (no telephone on c54x.org yet) changes nothing. Never over a LAN node's account.
+//
 // MODES: Basique (phone, messages, account) / Medium (+ radio: cell, frames,
 // journal; node: spectra, services) / Expert (+ VTY console, trunk choice).
 //
@@ -510,10 +516,21 @@ class MainActivity : Activity() {
 
     /** Who the session is on c54x.org (administrator or not), asked once in a while. */
     private fun checkAdmin() {
-        bg({ JSONObject().put("a", C54x.refreshAdmin(this) ?: JSONObject.NULL) }) { _, _ ->
+        bg({ JSONObject().put("a", C54x.refreshAdmin(this) ?: JSONObject.NULL)
+                .put("tel", C54x.tel(this) ?: JSONObject.NULL) }) { d, _ ->
             refreshNode()
+            if (d?.optBoolean("tel") == true) telReady()
             if (tab == "monitor") monitorChips()
         }
+    }
+
+    /** The SIP account c54x.org just gave (C54x.tel): registered at once, the stack kept alive as for an enrolment. */
+    private fun telReady() {
+        register()
+        try { startForegroundService(Intent(this, ProxyService::class.java)) } catch (e: Exception) { }
+        showStatus()
+        android.widget.Toast.makeText(this, "Téléphone connecté : ${prefs.getString("msisdn", "")} " +
+            "(${prefs.getString("sip_domain", "")})", android.widget.Toast.LENGTH_LONG).show()
     }
 
     /** Back from the door (LoginActivity), signed in: the monitor. */
@@ -640,7 +657,7 @@ class MainActivity : Activity() {
     private fun aboutDialog() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Network Monitor")
-            .setMessage("Version 0.16.1\n\n" +
+            .setMessage("Version 0.17.0\n\n" +
                 "Un téléphone du banc osmo-operator : radio vue par Android, " +
                 "trames LAPDm / DTAP / S1AP du tableau de bord, et le nœud lui-même - c54x.org par défaut.\n\n" +
                 "c54x.org · GPL-3.0")
@@ -685,6 +702,11 @@ class MainActivity : Activity() {
         thread { Session.signOutRemote(v) }
         Session.clear(this)
         C54x.setAdmin(this, false)
+        if (C54x.telForget(this)) {                 // its telephone goes with it
+            core.calls.forEach { it.terminate() }
+            core.clearAccounts(); core.clearAllAuthInfo()
+            online = "Hors ligne"; showStatus()
+        }
         refreshNode()
         monitor?.let { it.stopLoading(); it.loadUrl("about:blank") }
         monitorFor = ""
@@ -1520,13 +1542,19 @@ class MainActivity : Activity() {
             "tcp" -> TransportType.Tcp
             else -> TransportType.Udp
         }
+        if (server.transport == TransportType.Tls) {       // a TLS client needs a TLS listening point (random port)
+            val t = core.transports
+            if (t.tlsPort == 0) { t.tlsPort = -1; core.transports = t }
+        }
+        // the c54x.org telephone: Asterisk asks SRTP (SDES) on its TLS transport; a LAN node: plain RTP, as before
+        core.setMediaEncryption(if (prefs.getBoolean("sip_srtp", false)) MediaEncryption.SRTP else MediaEncryption.None)
         core.clearAccounts()
         core.clearAllAuthInfo()
         val params = core.createAccountParams()
         params.identityAddress = identity
         params.serverAddress = server
         params.isRegisterEnabled = true
-        core.addAuthInfo(f.createAuthInfo(u, null, prefs.getString("sip_password", ""), null, null, domain, null))
+        core.addAuthInfo(f.createAuthInfo(u, null, C54x.telPassword(this), null, null, domain, null))
         val acc = core.createAccount(params)
         core.addAccount(acc)
         core.defaultAccount = acc
@@ -1558,7 +1586,7 @@ class MainActivity : Activity() {
             return
         }
         val params = core.createCallParams(null)
-        params?.mediaEncryption = MediaEncryption.None
+        params?.mediaEncryption = Bench.media(this)
         Bench.appDialing = true
         try {
             if (params == null) core.inviteAddress(to) else core.inviteAddressWithParams(to, params)
