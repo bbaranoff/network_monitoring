@@ -21,7 +21,6 @@
         <Button android:id="@+id/sub_calls" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:text="Appels" android:textAllCaps="false" android:textSize="13sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/sub_msgs" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:text="Messages" android:textAllCaps="false" android:textSize="13sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/sub_integ" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="44dp" android:layout_weight="1" android:text="Intégration" android:textAllCaps="false" android:textSize="13sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
-        <Button android:id="@+id/tel_split" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="44dp" android:minWidth="0dp" android:paddingLeft="8dp" android:paddingRight="8dp" android:text="⇅ 2 comptes" android:textAllCaps="false" android:textSize="13sp" android:visibility="gone" android:contentDescription="Deux comptes à la fois"/>
         <Button android:id="@+id/tel_wipe" style="?android:attr/borderlessButtonStyle" android:layout_width="48dp" android:layout_height="44dp" android:minWidth="48dp" android:text="🗑" android:textAllCaps="false" android:contentDescription="Effacer les appels et conversations"/>
     </LinearLayout>
 
@@ -136,13 +135,6 @@
                         </LinearLayout>
                         <TextView android:id="@+id/c54x_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="6dp" android:text="Non connecté"/>
                         <Button android:id="@+id/btn_c54x_auth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Se connecter" android:textAllCaps="false"/>
-                    </LinearLayout>
-                    <!-- « Deux comptes » (v0.23): a second c54x.org account, the Téléphone screen split in two -->
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Deux comptes à la fois" android:textStyle="bold"/>
-                    <TextView android:id="@+id/split_state" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="4dp" android:textSize="13sp"/>
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingBottom="14dp">
-                        <Button android:id="@+id/btn_split" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Écran partagé" android:textAllCaps="false"/>
-                        <Button android:id="@+id/btn_c54x_auth_b" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Second compte" android:textAllCaps="false"/>
                     </LinearLayout>
                     <!-- another node: the ADMINISTRATOR of c54x.org only (C54x.lanNode) -->
                     <TextView android:id="@+id/node_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Nœud : c54x.org, ou (administrateur) une IP locale / WireGuard" android:textStyle="bold"/>

@@ -42,10 +42,9 @@
 //
 // MODES: Basique (Téléphone, Compte) / Medium (+ Réseau, Trames, Intégration) / Expert (+ VTY console, trunk).
 //
-// v0.23 - « DEUX COMPTES »: a second c54x.org account (Session slot "b", signed in by the same door, LoginActivity
-// with extra slot=b), and the Téléphone screen split in two (Compte > Écran partagé, or « ⇅ 2 comptes » in the bar of
-// Téléphone): one compact phone per account, one above the other (side by side in landscape), each its own session,
-// poll and notifications; one sound at a time (« Son ici » moves it). One account stays the default.
+// v0.25 - ONE ACCOUNT AGAIN: the split screen of 0.23-0.24 (« Deux comptes », a second c54x.org account in the other
+// half of Téléphone) is gone from the app; a second account still stored is signed out and forgotten
+// (Session.forgetSecond). Two accounts side by side: the web console on a computer (« Deux comptes » there).
 //
 // v0.22 - NO WEBVIEW: the tab Site is gone. What it still showed is native, each in its one place: « Machine et
 // services » (api/infos) is the first entry of the logs of Réseau > Banc, the core network's VTY (administrator) and
@@ -131,7 +130,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
-const val VERSION = "0.24.0"
+const val VERSION = "0.25.0"
 
 class MainActivity : Activity() {
     private lateinit var core: Core
@@ -173,10 +172,6 @@ class MainActivity : Activity() {
 
     private var tab = "phone"
     private lateinit var tel: C54xPhone      // Téléphone on c54x.org without SIP: the native phone + SMS (Tel.kt)
-    private var telB: C54xPhone? = null       // « Deux comptes »: the second account's phone, the other half
-    private lateinit var halfA: LinearLayout
-    private lateinit var halfB: LinearLayout
-    private val split get() = prefs.getBoolean("deux_comptes", false)
     private var gated = false               // no session yet: the door (LoginActivity) instead of this screen
     private var telPage = "calls"           // calls | msgs | integ (tab Téléphone)
     private var nodePage = 0                // index in nodePages
@@ -321,6 +316,7 @@ class MainActivity : Activity() {
         dark = th == 1 || (th == 2 && night)
         setTheme(if (dark) R.style.Telco else R.style.TelcoLight)
         super.onCreate(savedInstanceState)
+        Session.forgetSecond(this)          // v0.25: no second account any more (the split screen of 0.23-0.24)
         // c54x.org, THE DEFAULT NODE: without a session (and unless « another node, without an account » was
         // chosen), its sign-in comes first. Not while a call of the bench is up: that one must show here.
         if (!Session.valid(this) && !prefs.getBoolean("sans_compte", false) && (Bench.core?.callsNb ?: 0) == 0) {
@@ -494,25 +490,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.tab_phone).setOnClickListener { show("phone") }
         findViewById<Button>(R.id.tab_account).setOnClickListener { show("account") }
         spectrum.onSwipe = { dir -> nodeStep(-dir) }          // swipe left: the next pane
-        // Téléphone on c54x.org: one phone, or two (« Deux comptes »: one half each, side by side in landscape)
-        val telPanel = findViewById<LinearLayout>(R.id.panel_c54x_tel)
-        telPanel.orientation = if (resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE)
-            LinearLayout.HORIZONTAL else LinearLayout.VERTICAL
-        halfA = LinearLayout(this); halfB = LinearLayout(this)
-        val half = { LinearLayout.LayoutParams(0, 0, 1f).apply {
-            if (telPanel.orientation == LinearLayout.VERTICAL) width = ViewGroup.LayoutParams.MATCH_PARENT
-            else height = ViewGroup.LayoutParams.MATCH_PARENT } }
-        telPanel.addView(halfA, half())
-        telPanel.addView(View(this).apply { setBackgroundColor(Color.rgb(255, 122, 0)); visibility = View.GONE; tag = "sep" },
-            if (telPanel.orientation == LinearLayout.VERTICAL) LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2f))
-            else LinearLayout.LayoutParams(dp(2f), ViewGroup.LayoutParams.MATCH_PARENT))
-        telPanel.addView(halfB, half())
-        halfB.visibility = View.GONE
-        tel = C54xPhone(this, halfA, dark, "", { signIn() }, { telGo("msgs") }, { n -> telBadge(n) }, { telGo("calls") })
+        tel = C54xPhone(this, findViewById(R.id.panel_c54x_tel), dark, { signIn() }, { telGo("msgs") })
         tel.start()
-        findViewById<Button>(R.id.tel_split).setOnClickListener { setSplit(!split) }
-        findViewById<Button>(R.id.btn_split).setOnClickListener { setSplit(!split) }
-        findViewById<Button>(R.id.btn_c54x_auth_b).setOnClickListener { if (Session.valid(this, "b")) signOutB() else signIn("b") }
 
         // The SIP stack belongs to the process, not to this screen: with the
         // proxy on, the native Phone app drives it while the activity is gone.
@@ -625,7 +604,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         if (gated) { super.onDestroy(); return }
         if (::tel.isInitialized) tel.stop()
-        telB?.stop()
         frameSource?.stop()
         core.removeListener(listener)
         if (!enrolled) { core.stop(); Bench.core = null }       // an account: the stack outlives the screen
@@ -700,27 +678,7 @@ class MainActivity : Activity() {
         }
     }
 
-    private fun signIn(slot: String = "") { startActivity(Intent(this, LoginActivity::class.java).putExtra("slot", slot)) }
-
-    /** « Deux comptes »: the Téléphone screen split in two, the second account in the other half. */
-    private fun setSplit(on: Boolean) {
-        prefs.edit().putBoolean("deux_comptes", on).apply()
-        if (!on) { telB?.stop(); telB = null; halfB.removeAllViews() }
-        c54xNote()
-        if (on && tab != "phone") android.widget.Toast.makeText(this, "Deux comptes : onglet Téléphone", android.widget.Toast.LENGTH_SHORT).show()
-        if (tab == "phone") show("phone")
-        if (on && !Session.valid(this, "b")) signIn("b")
-    }
-
-    /** The second account signed out (the app's account stays). */
-    private fun signOutB() {
-        val v = Session.value(this, "b")
-        thread { Session.signOutRemote(v) }
-        Session.clear(this, "b")
-        telB?.forget()
-        c54xNote()
-        android.widget.Toast.makeText(this, "Second compte déconnecté", android.widget.Toast.LENGTH_SHORT).show()
-    }
+    private fun signIn() { startActivity(Intent(this, LoginActivity::class.java)) }
 
     private fun signOut() {
         val v = Session.value(this)
@@ -741,13 +699,6 @@ class MainActivity : Activity() {
     }
 
     private fun c54xNote() {
-        val b = Session.valid(this, "b")
-        findViewById<TextView>(R.id.split_state).text = "Le Téléphone partagé en deux, un compte c54x.org dans chaque moitié " +
-            "(par ex. l'administrateur et un compte visiteur, pour s'appeler de l'un à l'autre). Un seul son à la fois.\n" +
-            "Écran partagé : ${if (split) "oui" else "non"} · second compte : " +
-            (if (b) Session.email(this, "b") + " (jusqu'à ${SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(Session.expires(this, "b")))})" else "non connecté")
-        findViewById<Button>(R.id.btn_split).text = if (split) "Un seul compte" else "Écran partagé"
-        findViewById<Button>(R.id.btn_c54x_auth_b).text = if (b) "Déconnecter le second" else "Connecter le second"
         val on = Session.valid(this)
         findViewById<TextView>(R.id.c54x_state).text = (if (on) "Connecté : ${Session.email(this)}" +
             (if (C54x.admin(this)) " (administrateur)" else "") + "\n" +
@@ -817,19 +768,7 @@ class MainActivity : Activity() {
         val msgs = phone && enrolled && telPage == "msgs"
         vis(R.id.scroll, name != "frames" && !msgs && !ctel)
         vis(R.id.panel_c54x_tel, ctel)
-        val two = ctel && split
-        if (::tel.isInitialized) {
-            halfB.visibility = if (two) View.VISIBLE else View.GONE
-            findViewById<LinearLayout>(R.id.panel_c54x_tel).findViewWithTag<View>("sep")?.visibility = halfB.visibility
-            if (two && telB == null) telB = C54xPhone(this, halfB, dark, "b", { signIn("b") }, {}, {}, { telGo("calls") })
-                .also { it.compact = true; it.start() }
-            tel.compact = two
-            if (ctel) tel.show(if (two) tel.page else telPage) else tel.visible = false
-            telB?.let { if (two) it.show(it.page) else it.visible = false }
-        }
-        vis(R.id.tel_split, ctel)
-        findViewById<Button>(R.id.tel_split).text = if (split) "▭ 1 compte" else "⇅ 2 comptes"
-        vis(R.id.sub_calls, !two); vis(R.id.sub_msgs, !two); vis(R.id.tel_wipe, !two)
+        if (::tel.isInitialized) { if (ctel) tel.show(telPage) else tel.visible = false }
         vis(R.id.panel_frames, name == "frames")
         vis(R.id.panel_messages, msgs)
         vis(R.id.panel_join, phone && !enrolled && !onC54x)
@@ -925,7 +864,6 @@ class MainActivity : Activity() {
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
         if (::tel.isInitialized) tel.tick()
-        telB?.tick()
         if (callSince != 0L && callCard.visibility == View.VISIBLE) {
             val sec = (now - callSince) / 1000
             callInfo.text = "En communication · %02d:%02d".format(sec / 60, sec % 60)

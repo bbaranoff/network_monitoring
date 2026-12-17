@@ -62,33 +62,27 @@ object Session {
     } catch (e: Exception) { null }
 
     // ── the session ───────────────────────────────────────────────────────────
-    // v0.23 - TWO ACCOUNTS AT ONCE: a slot names the session: "" (the app's account, as before) or "b" (the second
-    // account of the split Téléphone screen, « Deux comptes »), each sealed under its own key of these preferences.
-    private fun slotKey(slot: String) = if (slot.isEmpty()) "g_s2" else "g_s2_$slot"
-
     /** The value of g_s2 (address|expiry|signature), or null when there is none or it is over. */
-    fun value(c: Context, slot: String = ""): String? {
-        val v = prefs(c).getString(slotKey(slot), null)?.let { open(it) } ?: return null
+    fun value(c: Context): String? {
+        val v = prefs(c).getString("g_s2", null)?.let { open(it) } ?: return null
         val exp = v.split("|").getOrNull(1)?.toLongOrNull() ?: return null
         return if (exp > System.currentTimeMillis() + 60_000) v else null
     }
 
-    fun valid(c: Context, slot: String = "") = value(c, slot) != null
-    fun email(c: Context, slot: String = ""): String = value(c, slot)?.substringBefore('|') ?: ""
-    fun expires(c: Context, slot: String = ""): Long = value(c, slot)?.split("|")?.getOrNull(1)?.toLongOrNull() ?: 0L
+    fun valid(c: Context) = value(c) != null
+    fun email(c: Context): String = value(c)?.substringBefore('|') ?: ""
+    fun expires(c: Context): Long = value(c)?.split("|")?.getOrNull(1)?.toLongOrNull() ?: 0L
 
-    fun save(c: Context, d: JSONObject, slot: String = ""): Boolean {
+    fun save(c: Context, d: JSONObject): Boolean {
         val v = d.optString("session")
         if (v.split("|").size != 3) return false
-        if (slot.isNotEmpty()) { prefs(c).edit().putString(slotKey(slot), seal(v)).apply(); return true }
         prefs(c).edit().putString("g_s2", seal(v)).putBoolean("nouveau", d.optBoolean("nouveau", false)).apply()
         c.getSharedPreferences("compte", Context.MODE_PRIVATE).edit().putBoolean("sans_compte", false)
             .putString("c54x_login", v.substringBefore('|')).apply()
         return true
     }
 
-    fun clear(c: Context, slot: String = "") {
-        if (slot.isNotEmpty()) { prefs(c).edit().remove(slotKey(slot)).apply(); return }
+    fun clear(c: Context) {
         prefs(c).edit().remove("g_s2").remove("nouveau").apply()
         try { CookieManager.getInstance().removeAllCookies(null); CookieManager.getInstance().flush() } catch (e: Exception) { }
     }
@@ -105,16 +99,6 @@ object Session {
         // « signed in » (web console, 📱 QR appli, sign out) instead of « sign in / sign up »
         cm.setCookie(SITE, "c54x_in=1; Domain=c54x.org; Path=/; Max-Age=$age; Secure; SameSite=Lax")
         cm.flush()
-    }
-
-    /** The slot the sign-in screen saves into: asked by MainActivity, kept across the browser's round trip
-     *  (Google / GitHub) for 15 minutes; "" by default. */
-    fun setLoginSlot(c: Context, slot: String) =
-        prefs(c).edit().putString("login_slot", slot).putLong("login_slot_at", System.currentTimeMillis()).apply()
-
-    fun loginSlot(c: Context): String {
-        val p = prefs(c)
-        return if (System.currentTimeMillis() - p.getLong("login_slot_at", 0) < 15 * 60_000) p.getString("login_slot", "") ?: "" else ""
     }
 
     // ── PKCE for Google / GitHub ──────────────────────────────────────────────
@@ -151,6 +135,19 @@ object Session {
         val text = (if (code in 200..299) c.inputStream else c.errorStream)?.bufferedReader()?.readText() ?: ""
         val j = try { JSONObject(text) } catch (e: Exception) { JSONObject().put("ok", false) }
         return Pair(code, j)
+    }
+
+    /** v0.25: the split screen of 0.23-0.24 (« Deux comptes ») is gone. A second account stored by those versions
+     *  (key g_s2_b) is signed out on c54x.org and forgotten, with what went with it (its journal, read marks and
+     *  contacts in « compte », the slot of the sign-in screen, the « deux_comptes » switch). Once; nothing if none. */
+    fun forgetSecond(c: Context) {
+        val p = prefs(c)
+        val compte = c.getSharedPreferences("compte", Context.MODE_PRIVATE)
+        if (!p.contains("g_s2_b") && !p.contains("login_slot") && !compte.contains("deux_comptes")) return
+        val v = p.getString("g_s2_b", null)?.let { open(it) }
+        p.edit().remove("g_s2_b").remove("login_slot").remove("login_slot_at").apply()
+        compte.edit().remove("deux_comptes").remove("c54x_journal_b").remove("c54x_lus_b").remove("c54x_contacts_b").apply()
+        if (v != null) Thread { signOutRemote(v) }.start()
     }
 
     /** Signing out on c54x.org too (the console stops the visitor's mobile); off the main thread,

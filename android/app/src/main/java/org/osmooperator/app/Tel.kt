@@ -17,9 +17,6 @@
 // Polled [0.24.0] every 6 s (sms: messages and call state; 15 s on another tab of the app) and 15 s (ms) while the
 // app is on screen, not at all in the background (the quota of c54x.org's Worker): an incoming call rings
 // (Bench.ring), a new SMS is a notification.
-// v0.23 - « DEUX COMPTES »: one C54xPhone per account (slot "" = the app's session, "b" = the second one, see
-// Session), each in one half of the screen (compact). Its own session, poll, notifications (named after its
-// account), conversations, journal; ONE sound at a time between them (CallAudio.current).
 package org.osmooperator.app
 
 import android.app.Activity
@@ -57,12 +54,7 @@ import java.util.Locale
 import kotlin.concurrent.thread
 
 class C54xPhone(private val a: Activity, private val root: LinearLayout, private val dark: Boolean,
-                private val slot: String = "",
-                private val signIn: () -> Unit, private val goMsgs: () -> Unit,
-                private val onBadge: (Int) -> Unit = {}, private val onIncoming: () -> Unit = {}) {
-    /** A half of the split screen: its own small bar (account, Clavier / SMS), a smaller keypad. */
-    var compact = false
-        set(v) { if (field != v) { field = v; style(); draw() } }
+                private val signIn: () -> Unit, private val goMsgs: () -> Unit) {
     // ── what c54x.org said last ───────────────────────────────────────────────────────────────────
     @Volatile private var running = false
     @Volatile var visible = false              // the panel shown (an SMS read there needs no notification)
@@ -81,17 +73,11 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     private var recusVus = -1
     private var avec = ""                      // the conversation open ("": the list of contacts)
     private val prefs = a.getSharedPreferences("compte", Context.MODE_PRIVATE)
-    private val audio = CallAudio(a, slot, { t -> a.runOnUiThread { soundNote = t; drawCall(); drawBar() } },
-        { soundOff = true })                      // the other half took the sound: not taken back by itself
-    private fun k(name: String) = if (slot.isEmpty()) name else "${name}_$slot"     // its own keys in « compte »
+    private val audio = CallAudio(a) { t -> a.runOnUiThread { soundNote = t; drawCall() } }
     private var soundNote = ""
     private var soundOff = false               // the user cut the sound of this call
 
     // ── the views ─────────────────────────────────────────────────────────────────────────────────
-    private val bar = LinearLayout(a)              // compact: who, then Clavier / SMS
-    private val barWho = TextView(a)
-    private val barCalls = Button(a, null, android.R.attr.borderlessButtonStyle)
-    private val barMsgs = Button(a, null, android.R.attr.borderlessButtonStyle)
     private val mobileRow = LinearLayout(a)
     private val mobileBtn = Button(a)
     private val mobileSpin = ProgressBar(a)
@@ -112,16 +98,6 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     init {
         root.orientation = LinearLayout.VERTICAL
         root.setPadding(dp(12f), dp(6f), dp(12f), 0)
-        bar.gravity = Gravity.CENTER_VERTICAL
-        barWho.textSize = 13f; barWho.setTypeface(null, Typeface.BOLD); barWho.maxLines = 1
-        bar.addView(barWho, w1())
-        for ((b, p) in listOf(barCalls to "calls", barMsgs to "msgs")) {
-            b.isAllCaps = false; b.textSize = 13f; b.minWidth = 0; b.minimumWidth = 0; b.setPadding(dp(8f), 0, dp(8f), 0)
-            b.setOnClickListener { go(p) }
-            bar.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(38f)))
-        }
-        bar.visibility = View.GONE
-        root.addView(bar, wm())
         // « Lancer mon mobile »: ONE button, its colour is the state (outlined: stopped, green: up and registered,
         // red: an error); a spinner beside it while it starts
         mobileRow.gravity = Gravity.CENTER_VERTICAL
@@ -147,37 +123,8 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
         number.hint = "Numéro"; number.inputType = InputType.TYPE_CLASS_PHONE
         number.gravity = Gravity.CENTER; number.textSize = 28f
         callLog.textSize = 12f; callLog.alpha = 0.75f; callLog.setTextIsSelectable(true)
-        callLog.text = prefs.getString(k("c54x_journal"), "")
+        callLog.text = prefs.getString("c54x_journal", "")
         draw()
-    }
-
-    /** Sizes: full screen, or a half. */
-    private fun style() {
-        bar.visibility = if (compact) View.VISIBLE else View.GONE
-        mobileBtn.textSize = if (compact) 14f else 16f; mobileBtn.minHeight = dp(if (compact) 40f else 52f)
-        mobileBtn.minimumHeight = mobileBtn.minHeight
-        head.maxLines = if (compact) 2 else 6
-        number.textSize = if (compact) 20f else 28f
-        root.setPadding(dp(if (compact) 8f else 12f), dp(if (compact) 2f else 6f), dp(if (compact) 8f else 12f), 0)
-    }
-
-    /** Its page: inside the half when compact, else through the bar of the activity. */
-    private fun go(p: String) { if (compact) { page = p; draw() } else if (p == "msgs") goMsgs() else { page = p; draw() } }
-
-    /** Who this phone is: the name (api/ms), the number, administrator; for the notifications and the bar. */
-    fun who(): String {
-        val d = ms
-        val n = numero()
-        val nom = d?.optString("nom")?.takeIf { it.isNotEmpty() } ?: Session.email(a, slot).substringBefore('@')
-        return listOf(if (d?.optBoolean("admin") == true) "admin" else nom, n).filter { it.isNotEmpty() }.joinToString(" · ").ifEmpty { "compte" }
-    }
-
-    private fun drawBar() {
-        if (!compact) return
-        barWho.text = (if (audio.on) "🔊 " else "") + (if (Session.valid(a, slot)) who() else "non connecté")
-        val n = unread()
-        barCalls.text = "Clavier"; barMsgs.text = if (n > 0) "SMS ($n)" else "SMS"
-        barCalls.alpha = if (page == "calls") 1f else 0.5f; barMsgs.alpha = if (page == "msgs") 1f else 0.5f
     }
 
     // ── the poll: while the app is on screen ─────────────────────────────────────────────────────
@@ -199,15 +146,15 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
             var msAt = 0L; var smsAt = 0L
             while (running) {
                 val now = SystemClock.elapsedRealtime()
-                if (shown && Session.valid(a, slot)) {
+                if (shown && Session.valid(a)) {
                     if (now - smsAt >= (if (visible) 6000 else 15000)) {
                         smsAt = now
-                        try { val r = C54x.call(a, "sms", null, 8000, slot); a.runOnUiThread { gotSms(r) } }
+                        try { val r = C54x.call(a, "sms", null, 8000); a.runOnUiThread { gotSms(r) } }
                         catch (e: Exception) { a.runOnUiThread { readErr = "c54x.org injoignable"; drawHead() } }
                     }
                     if (now - msAt >= 15000) {
                         msAt = now
-                        try { val r = C54x.call(a, "ms", null, 8000, slot); a.runOnUiThread { gotMs(r) } } catch (e: Exception) { }
+                        try { val r = C54x.call(a, "ms", null, 8000); a.runOnUiThread { gotMs(r) } } catch (e: Exception) { }
                     }
                 }
                 try { Thread.sleep(1000) } catch (e: InterruptedException) { smsAt = 0L; msAt = 0L }
@@ -228,7 +175,7 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     }
 
     private fun refreshMs() {
-        thread { try { val r = C54x.call(a, "ms", null, 8000, slot); a.runOnUiThread { gotMs(r) } } catch (x: Exception) { } }
+        thread { try { val r = C54x.call(a, "ms", null, 8000); a.runOnUiThread { gotMs(r) } } catch (x: Exception) { } }
     }
 
     private fun gotMs(r: C54x.Reply) {
@@ -247,20 +194,20 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
         if (!first && recusVus >= 0 && recus.size > recusVus) {
             for (o in recus.takeLast(recus.size - recusVus)) {
                 val lu = visible && page == "msgs" && avec == o.optString("num") && a.hasWindowFocus()
-                if (!lu) Bench.notify(a, "SMS de ${o.optString("num")} → ${who()}", o.optString("texte"))
+                if (!lu) Bench.notify(a, "SMS de ${o.optString("num")}", o.optString("texte"))
             }
         }
-        if (first && !prefs.contains(k("c54x_lus"))) {      // the first run: what is already there counts as read
+        if (first && !prefs.contains("c54x_lus")) {      // the first run: what is already there counts as read
             val read = JSONObject()
             for (o in recus) read.put(o.optString("num"), read.optInt(o.optString("num")) + 1)
-            prefs.edit().putString(k("c54x_lus"), read.toString()).apply()
+            prefs.edit().putString("c54x_lus", read.toString()).apply()
         }
         first = false; recusVus = recus.size
         val changed = m.toString() != messages.toString()
         messages = m
         setAppel(d.optString("appel", ""))
         if (changed && page == "msgs") drawBody()
-        onBadge(unread()); drawBar()
+        (a as? MainActivity)?.telBadge(unread())
     }
 
     private fun incoming(e: String) = e == "CALL_RECEIVED" || e == "CALL_PRESENT"
@@ -270,17 +217,16 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
         val was = appel
         appel = e
         if (incoming(e)) {
-            Bench.ring(a, "un correspondant, sur ${who()}"); journal("Appel entrant")
-            if (!visible || page != "calls") { if (compact) { page = "calls"; draw() }; onIncoming() }
+            Bench.ring(a, "un correspondant, sur votre mobile ${numero()}"); journal("Appel entrant")
+            if (!visible) (a as? MainActivity)?.telGo("calls")
         } else Bench.stopRing()
         if (e == "ACTIVE") { appelDebut = SystemClock.elapsedRealtime(); journal("En communication" + if (appelVers.isNotEmpty()) " avec $appelVers" else "") }
         if (e.isEmpty()) {
             if (was == "ACTIVE") journal("Fin de l'appel (${dur()})") else if (incoming(was)) journal("Appel manqué ou refusé")
             appelVers = ""; appelDebut = 0; soundOff = false
         }
-        // the sound: on while a call is up (not while it only rings here), unless cut by the user or held by the
-        // other account's half (one sound at a time: switched by hand, « Son »)
-        if (e.isNotEmpty() && !incoming(e) && !soundOff && CallAudio.free(audio)) audio.start() else if (e.isEmpty()) audio.stop()
+        // the sound: on while a call is up (not while it only rings here), unless cut by the user
+        if (e.isNotEmpty() && !incoming(e) && !soundOff) audio.start() else if (e.isEmpty()) audio.stop()
         drawCall()
     }
 
@@ -292,8 +238,8 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
 
     private fun journal(t: String) {
         val h = SimpleDateFormat("dd/MM HH:mm", Locale.ROOT).format(Date())
-        val l = ("$h  $t\n" + (prefs.getString(k("c54x_journal"), "") ?: "")).lines().filter { it.isNotBlank() }.take(30).joinToString("\n")
-        prefs.edit().putString(k("c54x_journal"), l).apply()
+        val l = ("$h  $t\n" + (prefs.getString("c54x_journal", "") ?: "")).lines().filter { it.isNotBlank() }.take(30).joinToString("\n")
+        prefs.edit().putString("c54x_journal", l).apply()
         callLog.text = l
     }
 
@@ -310,7 +256,7 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     // ── actions ───────────────────────────────────────────────────────────────────────────────────
     private fun api(path: String, body: JSONObject, done: (JSONObject?, String?) -> Unit) {
         thread {
-            val r = try { C54x.call(a, path, body, 20000, slot) } catch (e: Exception) { null }
+            val r = try { C54x.call(a, path, body, 20000) } catch (e: Exception) { null }
             val d = r?.json
             val err = when {
                 r == null -> "c54x.org injoignable"
@@ -360,7 +306,7 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
 
     /** The button: stopped -> lancer; up -> Relancer / Arrêter (the administrator: his other instances too). */
     private fun mobileTap() {
-        if (!Session.valid(a, slot)) return signIn()
+        if (!Session.valid(a)) return signIn()
         val d = ms ?: return refreshMs()
         val admin = d.optBoolean("admin")
         val acts = ArrayList<Pair<String, () -> Unit>>()
@@ -397,12 +343,12 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     fun wipe() {
         AlertDialog.Builder(a).setMessage("Effacer toutes les conversations et le journal des appels de votre mobile ?")
             .setPositiveButton("Effacer") { _, _ ->
-                prefs.edit().remove(k("c54x_journal")).apply(); callLog.text = ""
+                prefs.edit().remove("c54x_journal").apply(); callLog.text = ""
                 api("sms", JSONObject().put("vider", true)) { d, e ->
                     say(e ?: "Conversations effacées")
                     if (e == null) {
                         messages = d?.optJSONArray("messages") ?: JSONArray(); recusVus = 0
-                        prefs.edit().remove(k("c54x_lus")).remove(k("c54x_contacts")).apply(); avec = ""; drawBody()
+                        prefs.edit().remove("c54x_lus").remove("c54x_contacts").apply(); avec = ""; drawBody()
                     }
                 }
             }.setNegativeButton("Annuler", null).show()
@@ -411,7 +357,7 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     // ── drawing ───────────────────────────────────────────────────────────────────────────────────
     fun show(p: String) { page = p; visible = true; draw() }
 
-    fun draw() { drawBar(); drawHead(); drawCall(); drawBody() }
+    fun draw() { drawHead(); drawCall(); drawBody() }
 
     private fun paint(fill: Int?, stroke: Int, text: Int) {
         mobileBtn.background = GradientDrawable().apply {
@@ -422,7 +368,7 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     private fun drawHead() {
         val plain = if (dark) Color.rgb(241, 245, 255) else Color.rgb(40, 40, 40)
         val green = Color.rgb(38, 162, 105); val red = Color.rgb(214, 48, 49)
-        if (!Session.valid(a, slot)) {
+        if (!Session.valid(a)) {
             mobileSpin.visibility = View.GONE
             mobileBtn.text = "Se connecter pour avoir mon mobile"
             paint(null, plain, plain)
@@ -481,7 +427,6 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
             e == "DISCONNECT_REQ" || e == "RELEASE_REQ" || e == "DISCONNECT_IND" -> "Fin de l'appel"
             else -> e
         }
-        callText.textSize = if (compact) 15f else 18f
         callText.text = (if (appelVers.isNotEmpty()) "$appelVers\n" else "") + etat +
             (if (soundNote.isNotEmpty()) "\n$soundNote" else "")
         callButtons.removeAllViews()
@@ -492,7 +437,7 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
         if (!incoming(e)) {
             callButtons.addView(btn(if (audio.speaker) "HP ✓" else "HP") { audio.setSpeaker(!audio.speaker); drawCall() }, w1())
             callButtons.addView(btn(if (audio.muted) "Micro ✗" else "Micro") { audio.muted = !audio.muted; drawCall() }, w1())
-            callButtons.addView(btn(if (audio.on) "Son ✓" else if (compact) "Son ici" else "Son") {
+            callButtons.addView(btn(if (audio.on) "Son ✓" else "Son") {
                 if (audio.on) { soundOff = true; audio.stop() } else { soundOff = false; audio.start() }; drawCall() }, w1())
         }
     }
@@ -515,40 +460,38 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
         val grid = GridLayout(a).apply { columnCount = 3 }
         for (k in listOf("1", "2", "3", "4", "5", "6", "7", "8", "9", "*", "0", "#")) {
             val b = Button(a, null, android.R.attr.borderlessButtonStyle).apply {
-                text = k; textSize = if (compact) 18f else 24f; isAllCaps = false
+                text = k; textSize = 24f; isAllCaps = false
                 setOnClickListener { val s = number.selectionStart.coerceAtLeast(0); number.text.insert(s, k) }
                 if (k == "0") setOnLongClickListener { number.text.append("+"); true }
             }
             grid.addView(b, GridLayout.LayoutParams(GridLayout.spec(GridLayout.UNDEFINED, 1f), GridLayout.spec(GridLayout.UNDEFINED, 1f)).apply {
-                width = 0; height = dp(if (compact) 40f else 56f) })
+                width = 0; height = dp(56f) })
         }
         col.addView(grid, wm())
         val row = LinearLayout(a)
-        row.addView(btn("⌫") { val t = number.text; if (t.isNotEmpty()) t.delete(t.length - 1, t.length) }, LinearLayout.LayoutParams(dp(if (compact) 52f else 64f), dp(if (compact) 46f else 60f)))
+        row.addView(btn("⌫") { val t = number.text; if (t.isNotEmpty()) t.delete(t.length - 1, t.length) }, LinearLayout.LayoutParams(dp(64f), dp(60f)))
         row.addView(btn("Appeler") { dial(number.text.toString()) }.apply {
             background = GradientDrawable().apply { cornerRadius = dp(30f).toFloat(); setColor(Color.rgb(38, 162, 105)) }
             setTextColor(Color.WHITE); textSize = 18f },
-            LinearLayout.LayoutParams(0, dp(if (compact) 46f else 60f), 1f).apply { leftMargin = dp(8f); rightMargin = dp(8f) })
+            LinearLayout.LayoutParams(0, dp(60f), 1f).apply { leftMargin = dp(8f); rightMargin = dp(8f) })
         row.addView(btn("SMS") {
             val n = number.text.toString().replace(Regex("[^0-9+]"), "")
-            if (n.isNotEmpty()) { addContact(n); avec = n; go("msgs") } else say("Tapez le numéro à qui écrire")
-        }, LinearLayout.LayoutParams(dp(if (compact) 60f else 72f), dp(if (compact) 46f else 60f)))
+            if (n.isNotEmpty()) { addContact(n); avec = n; goMsgs() } else say("Tapez le numéro à qui écrire")
+        }, LinearLayout.LayoutParams(dp(72f), dp(60f)))
         col.addView(row, wm().apply { topMargin = dp(4f) })
-        col.addView(btn(if (compact) "Écho (600)" else "Test d'écho : appeler le 600 (vous vous entendez)") { number.setText("600"); dial("600") }, wm().apply { topMargin = dp(6f) })
+        col.addView(btn("Test d'écho : appeler le 600 (vous vous entendez)") { number.setText("600"); dial("600") }, wm().apply { topMargin = dp(6f) })
         detach(note)
         col.addView(note, wm())
         detach(callLog)
-        if (!compact) {
-            col.addView(TextView(a).apply { text = "Journal des appels"; setTypeface(null, Typeface.BOLD); setPadding(0, dp(10f), 0, 0) }, wm())
-            col.addView(callLog, wm())
-        }
+        col.addView(TextView(a).apply { text = "Journal des appels"; setTypeface(null, Typeface.BOLD); setPadding(0, dp(10f), 0, 0) }, wm())
+        col.addView(callLog, wm())
         sv.addView(col)
         body.addView(sv, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
     }
 
-    private fun contactsAdded(): List<String> = (prefs.getString(k("c54x_contacts"), "") ?: "").split(",").filter { it.isNotBlank() }
-    private fun addContact(n: String) { if (n !in contactsAdded()) prefs.edit().putString(k("c54x_contacts"), (contactsAdded() + n).joinToString(",")).apply() }
-    private fun lus(): JSONObject = try { JSONObject(prefs.getString(k("c54x_lus"), "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
+    private fun contactsAdded(): List<String> = (prefs.getString("c54x_contacts", "") ?: "").split(",").filter { it.isNotBlank() }
+    private fun addContact(n: String) { if (n !in contactsAdded()) prefs.edit().putString("c54x_contacts", (contactsAdded() + n).joinToString(",")).apply() }
+    private fun lus(): JSONObject = try { JSONObject(prefs.getString("c54x_lus", "{}") ?: "{}") } catch (e: Exception) { JSONObject() }
     private fun list() = (0 until messages.length()).mapNotNull { messages.optJSONObject(it) }
 
     private fun drawMessages() { if (avec.isEmpty()) drawContacts() else drawConversation(avec) }
@@ -600,8 +543,8 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     private fun drawConversation(n: String) {
         val fil = list().filter { it.optString("num") == n }
         val lus = lus(); lus.put(n, fil.count { it.optString("sens") == "recu" })
-        prefs.edit().putString(k("c54x_lus"), lus.toString()).apply()
-        onBadge(unread()); drawBar()
+        prefs.edit().putString("c54x_lus", lus.toString()).apply()
+        (a as? MainActivity)?.telBadge(unread())
         val top = LinearLayout(a).apply { gravity = Gravity.CENTER_VERTICAL }
         top.addView(btn("←") { avec = ""; drawBody() }, LinearLayout.LayoutParams(dp(56f), ViewGroup.LayoutParams.WRAP_CONTENT))
         top.addView(TextView(a).apply { text = n; textSize = 18f; setTypeface(null, Typeface.BOLD); setPadding(dp(8f), 0, 0, 0) }, w1())
@@ -651,13 +594,7 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
  *  earpiece, the microphone 40 ms at a time back. If the WebSocket does not open (an older osmo-web, a proxy):
  *  the HTTP way, GET api/son to the earpiece, the microphone 200 ms at a time by POST api/son.
  *  Echo cancellation: the voice-communication source and mode. */
-class CallAudio(private val ctx: Context, private val slot: String, private val say: (String) -> Unit,
-                private val stolen: () -> Unit = {}) {
-    companion object {
-        /** The one sound of the app (« Deux comptes »: the half that holds the microphone and the earpiece). */
-        @Volatile var current: CallAudio? = null
-        fun free(a: CallAudio) = current == null || current === a
-    }
+class CallAudio(private val ctx: Context, private val say: (String) -> Unit) {
     @Volatile var on = false; private set
     @Volatile var muted = false
     var speaker = false; private set
@@ -670,13 +607,7 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
             .readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).pingInterval(20, java.util.concurrent.TimeUnit.SECONDS).build()
     }
 
-    fun start() {
-        val prev = synchronized(CallAudio::class.java) { current.also { current = this } }
-        if (prev != null && prev !== this) { prev.stop(); prev.stolen(); prev.say("") }      // the sound moves here
-        begin()
-    }
-
-    @Synchronized private fun begin() {
+    @Synchronized fun start() {
         if (on) return
         on = true; val g = ++gen; viaHttp = false
         try { am.mode = AudioManager.MODE_IN_COMMUNICATION } catch (e: Exception) { }
@@ -686,7 +617,6 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
     }
 
     @Synchronized fun stop() {
-        synchronized(CallAudio::class.java) { if (current === this) current = null }
         if (!on) return
         on = false; gen++; muted = false
         ws?.let { ws = null; try { it.close(1000, null) } catch (e: Exception) { } }
@@ -727,7 +657,7 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
                     h.instanceFollowRedirects = false
                     h.connectTimeout = 8000; h.readTimeout = 10000      // osmo-web sends silence every 2 s at worst
                     h.setRequestProperty("User-Agent", C54x.UA)
-                    h.setRequestProperty("Cookie", C54x.cookie(ctx, slot))
+                    h.setRequestProperty("Cookie", C54x.cookie(ctx))
                     val code = h.responseCode
                     if (code != 200) {
                         val why = try { JSONObject(h.errorStream?.bufferedReader()?.readText() ?: "").optString("erreur") } catch (e: Exception) { "" }
@@ -768,7 +698,7 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
         val fin = java.util.concurrent.CountDownLatch(1)
         var ouvert = false; var code = 0; var why = ""
         val req = okhttp3.Request.Builder().url(C54x.API + "son-ws")
-            .header("User-Agent", C54x.UA).header("Cookie", C54x.cookie(ctx, slot)).build()
+            .header("User-Agent", C54x.UA).header("Cookie", C54x.cookie(ctx)).build()
         var reste: Byte? = null                                    // an odd byte kept for the next frame
         val w = client.newWebSocket(req, object : okhttp3.WebSocketListener() {
             override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
@@ -828,7 +758,7 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
                 if (!viaHttp) continue                              // the WebSocket is (re)opening: not a request each 200 ms
                 if (muted) java.util.Arrays.fill(buf, 0, got, 0)
                 val b64 = Base64.encodeToString(buf, 0, got, Base64.NO_WRAP)
-                val r = try { C54x.call(ctx, "son", JSONObject().put("pcm", b64), 4000, slot) } catch (e: Exception) { null }
+                val r = try { C54x.call(ctx, "son", JSONObject().put("pcm", b64), 4000) } catch (e: Exception) { null }
                 if (r != null && r.code == 409 && r.why().contains("micro")) { say("son : écoute seule (${r.why()})"); return }
             }
         } finally {
