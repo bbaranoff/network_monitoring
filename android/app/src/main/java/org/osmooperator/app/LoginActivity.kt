@@ -161,16 +161,19 @@ class LoginActivity : Activity() {
         }
         card.add(note, 14f)
 
+        // [2026-12-17] FIRST: the QR code of c54x.org (signed in on the site: menu « 📱 QR appli », or the console's
+        // « Rejoindre le nœud »): open the app, « Scanner », that's all: the same account, nothing to type.
+        btnScan = bigButton("📷 Scanner le QR code de c54x.org", ORANGE, Color.rgb(17, 17, 17), 0, ORANGE)
+        btnScan.setOnClickListener { scan() }
+        card.add(btnScan, 18f)
+        card.add(label("Connecté sur c54x.org ? Menu « 📱 QR appli » : scanne-le, c'est tout.", 13f).apply { alpha = 0.8f }, 6f)
+
         btnGoogle = bigButton("Continuer avec Google", Color.WHITE, Color.rgb(31, 31, 31), R.drawable.logo_google, Color.rgb(218, 220, 224))
         btnGoogle.setOnClickListener { oauth("google") }
         card.add(btnGoogle, 18f)
         btnGithub = bigButton("Continuer avec GitHub", Color.rgb(36, 41, 47), Color.WHITE, R.drawable.logo_github)
         btnGithub.setOnClickListener { oauth("github") }
         card.add(btnGithub)
-        // the QR code of the console (signed in on c54x.org/web, « Vue d'ensemble »): the same account, nothing to type
-        btnScan = bigButton("Scanner le QR code de la console", Color.TRANSPARENT, fg, 0, ORANGE)
-        btnScan.setOnClickListener { scan() }
-        card.add(btnScan)
 
         // e-mail and password
         paneSignin = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -343,7 +346,7 @@ class LoginActivity : Activity() {
                     val ours = u != null && ((u.scheme == "https" && u.host == Session.NODE && u.path?.startsWith("/app/login") == true) ||
                         (u.scheme == "c54x" && u.host == "login"))
                     if (ours) handle(Intent(Intent.ACTION_VIEW, u))
-                    else say("Ce QR code n'est pas celui de la console c54x.org (Vue d'ensemble, « Rejoindre le nœud depuis l'appli »).")
+                    else say("Ce QR code n'est pas celui de c54x.org (menu « 📱 QR appli » du site, ou « Rejoindre le nœud » de la console).")
                 }
                 .addOnFailureListener { e -> say("Lecteur de QR code indisponible : ${e.message ?: e.javaClass.simpleName}. " +
                     "L'appareil photo du téléphone ouvre aussi le QR code de la console dans l'appli.") }

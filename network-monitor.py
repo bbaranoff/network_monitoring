@@ -79,7 +79,7 @@ LOC_3GPP_LAC_CI = 1 << 0       # MM_MODEM_LOCATION_SOURCE_3GPP_LAC_CI (1 << 1 se
 ACT_5GNR = 1 << 15             # MM_MODEM_ACCESS_TECHNOLOGY_5GNR
 
 APP_ID = "org.osmocom.NetworkMonitor"
-VERSION = "0.15.0"
+VERSION = "0.16.0"
 
 # c54x.org : le site du projet. La porte « Se connecter » et les pages utiles,
 # ouvertes depuis le menu (navigateur par defaut du systeme).

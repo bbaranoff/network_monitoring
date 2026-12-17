@@ -640,7 +640,7 @@ class MainActivity : Activity() {
     private fun aboutDialog() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Network Monitor")
-            .setMessage("Version 0.15.0\n\n" +
+            .setMessage("Version 0.16.0\n\n" +
                 "Un téléphone du banc osmo-operator : radio vue par Android, " +
                 "trames LAPDm / DTAP / S1AP du tableau de bord, et le nœud lui-même - c54x.org par défaut.\n\n" +
                 "c54x.org · GPL-3.0")
