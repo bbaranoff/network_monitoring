@@ -40,7 +40,12 @@
 //              Messager, Cœur, Telnet, wiki, git, FAQ, talk, cours, vidéos, à propos), chosen in one dropdown
 //   Compte     c54x.org identity, sign-in / sign-out, the admin's LAN node, trunk (Expert), mode, theme, version
 //
-// MODES: Basique (Téléphone, Site, Compte) / Medium (+ Réseau, Trames, Intégration) / Expert (+ VTY console, trunk).
+// MODES: Basique (Téléphone, Compte) / Medium (+ Réseau, Trames, Intégration) / Expert (+ VTY console, trunk).
+//
+// v0.22 - NO WEBVIEW: the tab Site is gone. What it still showed is native, each in its one place: « Machine et
+// services » (api/infos) is the first entry of the logs of Réseau > Banc, the core network's VTY (administrator) and
+// the VTY of one's own mobile (the former c54x.org/telnet, POST api/mobile-vty {cmd}) are Réseau > Console (Expert),
+// the project's pages are buttons of Compte > À propos du projet, opened in the phone's browser.
 //
 // v0.21 - A NORMAL PHONE FIRST: Téléphone is the first tab and the start screen. On c54x.org without a SIP account it
 // is the native phone + SMS of « Mon mobile » (Tel.kt: one state-coloured button to launch / relaunch / stop it,
@@ -100,11 +105,6 @@ import android.widget.ListView
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
-import android.webkit.CookieManager
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import java.security.MessageDigest
 import org.json.JSONArray
 import org.json.JSONObject
@@ -126,7 +126,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
-const val VERSION = "0.21.0"
+const val VERSION = "0.22.0"
 
 class MainActivity : Activity() {
     private lateinit var core: Core
@@ -169,7 +169,6 @@ class MainActivity : Activity() {
     private var tab = "phone"
     private lateinit var tel: C54xPhone      // Téléphone on c54x.org without SIP: the native phone + SMS (Tel.kt)
     private var gated = false               // no session yet: the door (LoginActivity) instead of this screen
-    private var monitor: WebView? = null    // the monitor of c54x.org, made when first shown
     private var telPage = "calls"           // calls | msgs | integ (tab Téléphone)
     private var nodePage = 0                // index in nodePages
     private var frameSource: FrameFeed? = null
@@ -196,8 +195,9 @@ class MainActivity : Activity() {
     private var bancLogs = JSONArray()             // c54x.org: the logs api/journaux offers (pane "Banc")
     private val mode get() = prefs.getInt("mode", 1)
     private val enrolled get() = prefs.contains("sip_user")
-    // the VTY console: the administrator only (Expert), never the phone - the phone is the tab Téléphone
-    private val consoleOn get() = mode == 2 && (C54x.admin(this) || !onC54x)
+    // the VTY console (Expert), never the phone - the phone is the tab Téléphone: the administrator gets the core
+    // network and the bench's mobile; a signed-in user the VTY of HIS mobile only (the former c54x.org/telnet)
+    private val consoleOn get() = mode == 2 && (C54x.admin(this) || !onC54x || Session.valid(this))
     private val nodePages get() = if (consoleOn) listOf("bts", "ms", "banc", "console", "cell") else listOf("bts", "ms", "banc", "cell")
     private val NODE_TITLES = mapOf("bts" to "Spectre BTS (descendant) : ce que la BTS émet",
         "ms" to "Spectre MS (montant) : ce que les téléphones émettent",
@@ -206,6 +206,8 @@ class MainActivity : Activity() {
     // the logs the pane "Banc" can show: the chain, then the core daemons
     private val BANC_LOGS = listOf("mobile", "pont", "dsp", "qemu", "osmocon", "BTS", "BSC", "MSC", "HLR")
     private var bancAt = 0L
+    private var machineAt = 0L                     // Réseau > Banc, « Machine et services » (api/infos), last read
+    private var machineOf: JSONObject? = null
 
     // ── SIP events ───────────────────────────────────────────────────────────
     private val listener = object : CoreListenerStub() {
@@ -366,20 +368,23 @@ class MainActivity : Activity() {
             setStroke(dp(1.5f), Color.rgb(255, 122, 0))
         }
         findViewById<Button>(R.id.btn_c54x_auth).setOnClickListener { if (Session.valid(this)) signOut() else signIn() }
-        // Site: one dropdown, one reload
-        findViewById<Button>(R.id.site_reload).setOnClickListener { loadMonitor(true) }
-        findViewById<Spinner>(R.id.site_sel).onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
-                val u = siteItems.getOrNull(pos)?.second ?: return
-                if (u != siteUrl) { siteUrl = u; openInApp(u) }
-            }
-            override fun onNothingSelected(p: AdapterView<*>?) {}
-        }
-        siteList()
         findViewById<TextView>(R.id.about).text = "Network Monitor $VERSION\n" +
             "Un téléphone du banc osmo-operator : ton mobile GSM de c54x.org en téléphone et SMS natifs (onglet Téléphone), " +
             "radio vue par Android, trames LAPDm / DTAP / S1AP, spectres, services et journaux du nœud - " +
-            "c54x.org par défaut (le projet : onglet Site).\nc54x.org · GPL-3.0"
+            "c54x.org par défaut.\n\nLe projet c54x.org : un téléphone GSM émulé de bout en bout - le processeur ARM " +
+            "du Calypso dans QEMU, son DSP TMS320C54x dans c54x_exe - inscrit sur un vrai réseau Osmocom, avec ses " +
+            "trames, ses spectres et ses journaux ouverts à tous. GPL-3.0. Les pages du projet s'ouvrent dans le navigateur :"
+        // À propos du projet: the pages of c54x.org, in the phone's browser (no WebView in the app)
+        findViewById<android.widget.GridLayout>(R.id.about_links).let { g ->
+            listOf("Accueil" to "https://c54x.org/", "À propos" to "https://c54x.org/about/", "Wiki" to "https://c54x.org/wiki/",
+                "Git" to "https://c54x.org/git/", "FAQ" to "https://c54x.org/faq/", "Talk" to "https://c54x.org/talk/",
+                "Cours" to "https://c54x.org/cours/", "Vidéos" to "https://c54x.org/videos/").forEach { (t, u) ->
+                g.addView(Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                    text = "$t ↗"; isAllCaps = false; setOnClickListener { openUrl(u) } },
+                    android.widget.GridLayout.LayoutParams(android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f),
+                        android.widget.GridLayout.spec(android.widget.GridLayout.UNDEFINED, 1f)).apply { width = 0 })
+            }
+        }
         btnAnswer = findViewById(R.id.btn_answer)
         btnHangup = findViewById(R.id.btn_hangup)
         node = findViewById(R.id.node)
@@ -478,7 +483,6 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.tab_node).setOnClickListener { show("node") }
         findViewById<Button>(R.id.tab_frames).setOnClickListener { show("frames") }
         findViewById<Button>(R.id.tab_phone).setOnClickListener { show("phone") }
-        findViewById<Button>(R.id.tab_site).setOnClickListener { show("site") }
         findViewById<Button>(R.id.tab_account).setOnClickListener { show("account") }
         spectrum.onSwipe = { dir -> nodeStep(-dir) }          // swipe left: the next pane
         tel = C54xPhone(this, findViewById(R.id.panel_c54x_tel), dark, { signIn() }, { telGo("msgs") })
@@ -538,7 +542,7 @@ class MainActivity : Activity() {
                 .put("tel", C54x.tel(this) ?: JSONObject.NULL) }) { d, _ ->
             refreshNode()
             if (d?.optBoolean("tel") == true) telReady()
-            siteList()
+            if (tab == "node") showNode()           // the console follows the role
         }
     }
 
@@ -555,7 +559,7 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("moniteur", false)) { monitorFor = ""; signInAsked = false; show(homeTab()); checkAdmin() }
+        if (intent.getBooleanExtra("moniteur", false)) { signInAsked = false; show(homeTab()); checkAdmin() }
     }
 
     override fun onResume() {
@@ -584,7 +588,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         if (gated) { super.onDestroy(); return }
         if (::tel.isInitialized) tel.stop()
-        monitor?.destroy()
         frameSource?.stop()
         core.removeListener(listener)
         if (!enrolled) { core.stop(); Bench.core = null }       // an account: the stack outlives the screen
@@ -659,45 +662,6 @@ class MainActivity : Activity() {
         }
     }
 
-    // ── c54x.org, the node: sign-in, the site in the app, sign-out ───────────
-    private var monitorFor = ""             // the session (or "visiteur") the monitor was loaded with
-    private var monitorNext: String? = null // a page asked from a menu or a chip, for the next load
-
-    // Site: what c54x.org has and the app does not show natively. Not here, as they are native: the console's
-    // Spectres (Réseau > BTS / MS), Trames (tab Trames), Journaux (Réseau > Banc). osmo-web.html: nav button[data-p].
-    private var siteItems = listOf<Pair<String, String>>()
-    private var siteUrl = ""                 // the entry of the dropdown last asked
-    private fun siteEntries(admin: Boolean) = listOf(
-        "Machine et services" to C54x.WEB + "#machine") +
-        (if (admin) listOf("Cœur de réseau (administrateur)" to C54x.WEB + "#coeur") else emptyList()) + listOf(
-        "Telnet : le VTY de ton mobile" to "https://c54x.org/telnet/",
-        "c54x.org — Accueil" to "https://c54x.org/", "Wiki" to "https://c54x.org/wiki/",
-        "Git" to "https://c54x.org/git/", "FAQ" to "https://c54x.org/faq/", "Talk" to "https://c54x.org/talk/",
-        "Cours" to "https://c54x.org/cours/", "Vidéos" to "https://c54x.org/videos/",
-        "À propos du projet" to "https://c54x.org/about/")
-
-    /** The dropdown of Site, rebuilt when the session changes (the core: the administrator only). */
-    private fun siteList() {
-        val items = siteEntries(C54x.admin(this))
-        if (items == siteItems) return
-        siteItems = items
-        val sel = findViewById<Spinner>(R.id.site_sel)
-        sel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, items.map { it.first })
-        if (siteUrl.isEmpty()) siteUrl = items[0].second
-        sel.setSelection(items.indexOfFirst { it.second == siteUrl }.coerceAtLeast(0), false)
-    }
-
-    private fun ourHost(h: String?) = h != null && (h == "c54x.org" || h.endsWith(".c54x.org"))
-
-    /** A page of c54x.org, in the app's WebView (tab Site). */
-    private fun openInApp(url: String) {
-        monitorNext = url
-        siteItems.indexOfFirst { it.second == url }.takeIf { it >= 0 }?.let {
-            siteUrl = url; findViewById<Spinner>(R.id.site_sel).setSelection(it, false)
-        }
-        if (tab == "site") loadMonitor(false) else show("site")
-    }
-
     private fun signIn() { startActivity(Intent(this, LoginActivity::class.java)) }
 
     private fun signOut() {
@@ -712,8 +676,6 @@ class MainActivity : Activity() {
             online = "Hors ligne"; showStatus()
         }
         refreshNode()
-        monitor?.let { it.stopLoading(); it.loadUrl("about:blank") }
-        monitorFor = ""
         prefs.edit().putBoolean("sans_compte", false).apply()
         android.widget.Toast.makeText(this, "Déconnecté de c54x.org", android.widget.Toast.LENGTH_SHORT).show()
         c54xNote()
@@ -728,97 +690,6 @@ class MainActivity : Activity() {
             else "Visiteur, en lecture seule (spectres, trames, journaux). Google, GitHub ou ton e-mail pour piloter ton mobile.") +
             "\nNœud de l'appli : $host"
         findViewById<Button>(R.id.btn_c54x_auth).text = if (on) "Se déconnecter" else "Se connecter (QR code, Google, GitHub, e-mail)"
-    }
-
-    /** The WebView of c54x.org: every page of the site stays in it; other sites go to the browser. */
-    @SuppressLint("SetJavaScriptEnabled")
-    private fun monitorView(): WebView = monitor ?: WebView(this).also { wv ->
-        wv.settings.javaScriptEnabled = true            // the console is a web app, and Anubis (/git/) asks for JS
-        wv.settings.domStorageEnabled = true            // the site's theme, the console's choices
-        wv.settings.databaseEnabled = true
-        wv.settings.loadWithOverviewMode = true
-        wv.settings.useWideViewPort = true
-        wv.settings.builtInZoomControls = true
-        wv.settings.displayZoomControls = false
-        wv.settings.mediaPlaybackRequiresUserGesture = false   // the talk's videos, the console's sound
-        CookieManager.getInstance().setAcceptCookie(true)
-        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
-        wv.setBackgroundColor(Color.TRANSPARENT)
-        wv.webChromeClient = WebChromeClient()          // alert() / confirm() of the console (« Arreter le banc ? »)
-        wv.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
-                val u = req.url
-                val path = u.path ?: ""
-                return when {
-                    u.scheme == "c54x" -> { startActivity(Intent(this@MainActivity, LoginActivity::class.java).setData(u)); true }
-                    u.scheme == "intent" -> { intentLink(u.toString()); true }
-                    u.scheme == "mailto" || u.scheme == "tel" || u.scheme == "sms" -> { openUrl(u.toString()); true }
-                    !(u.scheme == "https" || u.scheme == "http") || !ourHost(u.host) -> { openUrl(u.toString()); true }
-                    path.startsWith("/web/_auth/signout") -> { signOut(); true }
-                    path.startsWith("/web/_auth/visiteur") || path.startsWith("/web/_auth/gitea") -> false
-                    // Google refuses a WebView, and the app keeps the session itself: its own door
-                    path.startsWith("/web/_auth/google") || path.startsWith("/web/_auth/github") ||
-                        path.startsWith("/web/_auth/app") || path.startsWith("/app/login") -> { signIn(); true }
-                    path.startsWith("/web/_auth") && !Session.valid(this@MainActivity) -> { signIn(); true }
-                    else -> false                       // c54x.org, m.c54x.org: in the app
-                }
-            }
-        }
-        // an APK, a PDF, a recorded slice of the console: the phone's download manager (with the site's cookies)
-        wv.setDownloadListener { url, ua, cd, mime, _ ->
-            try {
-                val name = android.webkit.URLUtil.guessFileName(url, cd, mime)
-                val r = android.app.DownloadManager.Request(Uri.parse(url))
-                    .setMimeType(mime).setTitle(name).setDescription("c54x.org")
-                    .addRequestHeader("User-Agent", ua)
-                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                    .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name)
-                CookieManager.getInstance().getCookie(url)?.let { r.addRequestHeader("Cookie", it) }
-                (getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(r)
-                android.widget.Toast.makeText(this, "Téléchargement : $name", android.widget.Toast.LENGTH_SHORT).show()
-            } catch (e: Exception) { openUrl(url) }
-        }
-        findViewById<android.widget.FrameLayout>(R.id.monitor_box).addView(wv,
-            android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        monitor = wv
-    }
-
-    /** intent://...#Intent;scheme=...;S.browser_fallback_url=...;end (the /app/login page of the site). */
-    private fun intentLink(link: String) {
-        try {
-            val i = Intent.parseUri(link, Intent.URI_INTENT_SCHEME)
-            if (i.`package` == packageName || i.scheme == "c54x") {
-                startActivity(Intent(this, LoginActivity::class.java).setData(i.data)); return
-            }
-            i.addCategory(Intent.CATEGORY_BROWSABLE); i.component = null; i.selector = null
-            try { startActivity(i) }
-            catch (e: Exception) { i.getStringExtra("browser_fallback_url")?.let { openInApp(it) } }
-        } catch (e: Exception) { }
-    }
-
-    /** The tab "c54x": the console (m.c54x.org/web/), or the page asked, with the session as its cookie;
-     *  without a session, the console as a visitor, read only. */
-    private fun loadMonitor(force: Boolean) {
-        val v = Session.value(this)
-        siteList()
-        val w = monitorView()
-        val key = v ?: "visiteur"
-        val next = monitorNext
-        monitorNext = null
-        if (next != null || force || monitorFor != key || w.url == null || w.url == "about:blank") {
-            Session.applyCookie(this)
-            monitorFor = key
-            when {
-                next != null -> w.loadUrl(next)
-                force && w.url?.let { Uri.parse(it).host }.let { ourHost(it) } -> w.reload()
-                else -> w.loadUrl(siteUrl.ifEmpty { Session.MONITOR })
-            }
-        }
-    }
-
-    override fun onBackPressed() {
-        val w = monitor
-        if (tab == "site" && w != null && w.canGoBack()) w.goBack() else super.onBackPressed()
     }
 
     private fun showStatus() {
@@ -879,19 +750,17 @@ class MainActivity : Activity() {
         if (phone && !enrolled && !ctel) telPage = "calls"
         if (phone && telPage == "integ" && (mode == 0 || !enrolled)) telPage = "calls"
         val msgs = phone && enrolled && telPage == "msgs"
-        vis(R.id.scroll, name != "site" && name != "frames" && !msgs && !ctel)
+        vis(R.id.scroll, name != "frames" && !msgs && !ctel)
         vis(R.id.panel_c54x_tel, ctel)
         if (::tel.isInitialized) { if (ctel) tel.show(telPage) else tel.visible = false }
         vis(R.id.panel_frames, name == "frames")
         vis(R.id.panel_messages, msgs)
-        vis(R.id.panel_site, name == "site")
         vis(R.id.panel_join, phone && !enrolled && !onC54x)
         vis(R.id.panel_phone, phone && enrolled && telPage == "calls")
         vis(R.id.panel_proxy, integOn())
         if (integOn()) { proxyNote(); natifNote(); btNote(); quickNote() }
         vis(R.id.panel_node, name == "node")
         vis(R.id.panel_account, name == "account")
-        if (name == "site") loadMonitor(false)
         if (name == "account") c54xNote()
         vis(R.id.nav_node, name == "node")
         vis(R.id.nav_tel, phone && (enrolled || ctel))
@@ -900,7 +769,7 @@ class MainActivity : Activity() {
             findViewById<View>(id).alpha = if (k == telPage) 1f else 0.5f
         }
         // the bottom bar: the destination shown, in orange
-        listOf("node" to R.id.tab_node, "frames" to R.id.tab_frames, "phone" to R.id.tab_phone, "site" to R.id.tab_site,
+        listOf("node" to R.id.tab_node, "frames" to R.id.tab_frames, "phone" to R.id.tab_phone,
             "account" to R.id.tab_account).forEach { (k, id) ->
             val b = findViewById<Button>(id)
             b.setTypeface(null, if (k == name) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
@@ -1080,9 +949,9 @@ class MainActivity : Activity() {
             return
         }
         // the chain and the core are shown once, in Réseau > Banc; here only what the console needs
-        val co = d.optJSONArray("coeur") ?: JSONArray()
-        findViewById<TextView>(R.id.vty_hint).text = if (!d.optBoolean("visiteur")) "" else if (d.optBoolean("anonyme"))
-            "Visiteur : lecture seule." else "Commandes « show … » ; le cœur de réseau est réservé à l'administrateur."
+        val co = if (C54x.admin(this)) d.optJSONArray("coeur") ?: JSONArray() else JSONArray()
+        findViewById<TextView>(R.id.vty_hint).text = if (C54x.admin(this)) "" else
+            "Le VTY de ton mobile (comme un telnet) : ses commandes, pas celles du cœur de réseau (réservé à l'administrateur)."
         findViewById<View>(R.id.btn_vty).isEnabled = true
         // the VTYs of the core network, as the console's own terminal lists them
         val v = JSONArray()
@@ -1090,11 +959,12 @@ class MainActivity : Activity() {
             val c = co.getJSONObject(i)
             if (c.optInt("vty") > 0) v.put(JSONObject().put("nom", c.optString("nom")).put("hote", Session.NODE).put("port", c.optInt("vty")))
         }
-        if (d.optInt("mobile_vty") > 0) v.put(JSONObject().put("nom", "mobile").put("hote", Session.NODE).put("port", d.optInt("mobile_vty")))
+        if (!C54x.admin(this)) v.put(JSONObject().put("nom", "Mon mobile").put("mobile", true).put("port", 0))   // POST api/mobile-vty
+        else if (d.optInt("mobile_vty") > 0) v.put(JSONObject().put("nom", "mobile").put("hote", Session.NODE).put("port", d.optInt("mobile_vty")))
         if (v.toString() != vty.toString()) {
             vty = v
             vtySel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
-                (0 until v.length()).map { val o = v.getJSONObject(it); "${o.optString("nom")}  (VTY ${o.optInt("port")})" })
+                (0 until v.length()).map { val o = v.getJSONObject(it); if (o.optBoolean("mobile")) o.optString("nom") else "${o.optString("nom")}  (VTY ${o.optInt("port")})" })
         }
     }
 
@@ -1134,18 +1004,25 @@ class MainActivity : Activity() {
         if (bancLogs.length() == 0) {
             bgReply({ C54x.call(this, "journaux") }) { r, _ ->
                 val a = r?.array ?: return@bgReply
-                bancLogs = a
+                // first: the machine and its services (api/infos, the console's « Machine et services »)
+                bancLogs = JSONArray().put(JSONObject().put("machine", true).put("nom", "Machine et services").put("groupe", "c54x.org"))
+                for (k in 0 until a.length()) bancLogs.put(a.get(k))
+                val l = bancLogs
                 sel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
-                    (0 until a.length()).map { val o = a.getJSONObject(it); "${o.optString("nom")}  · ${o.optString("groupe")}" })
+                    (0 until l.length()).map { val o = l.getJSONObject(it); "${o.optString("nom")}  · ${o.optString("groupe")}" })
                 bancAt = 0
             }
             return
         }
         val o = bancLogs.optJSONObject(sel.selectedItemPosition.coerceIn(0, bancLogs.length() - 1)) ?: return
-        bgReply({ C54x.call(this, "journal?i=" + Uri.encode(o.opt("i").toString())) }) { r, _ ->
+        val machine = o.optBoolean("machine")
+        val now = SystemClock.elapsedRealtime()
+        if (machine && o === machineOf && now - machineAt < 30000) return      // the machine: every 30 s is enough
+        if (machine) { machineAt = now; machineOf = o }
+        bgReply({ C54x.call(this, if (machine) "infos" else "journal?i=" + Uri.encode(o.opt("i").toString()), null, 10000) }) { r, _ ->
             val d = r?.json ?: return@bgReply
             val txt = d.optString("texte").ifEmpty { d.optString("erreur").ifEmpty { o.optString("absent").ifEmpty { "(journal vide)" } } }
-                .replace(Regex("\u001b\\[[0-9;?]*[A-Za-z]"), "").trim().lines().takeLast(80).joinToString("\n")
+                .replace(Regex("\u001b\\[[0-9;?]*[A-Za-z]"), "").trim().lines().takeLast(if (machine) 400 else 80).joinToString("\n")
             val v = findViewById<TextView>(R.id.banc_log)
             if (v.text.toString() != txt) v.text = txt
         }
@@ -1207,8 +1084,9 @@ class MainActivity : Activity() {
         val o = vty.getJSONObject(i)
         if (onC54x) {                           // c54x.org: POST api/vty {port, cmd} (« show … » for a non-administrator)
             vtyCmd.setText("")
-            val body = JSONObject().put("port", o.optInt("port")).put("cmd", cmd)
-            bgReply({ C54x.call(this, "vty", body, 15000) }) { r, err ->
+            val mine = o.optBoolean("mobile")       // HIS mobile: api/mobile-vty {cmd}; the core: api/vty {port, cmd}
+            val body = if (mine) JSONObject().put("cmd", cmd) else JSONObject().put("port", o.optInt("port")).put("cmd", cmd)
+            bgReply({ C54x.call(this, if (mine) "mobile-vty" else "vty", body, 15000) }) { r, err ->
                 val d = r?.json
                 val out = d?.optString("texte")?.takeIf { it.isNotEmpty() }?.let { "> $cmd\n$it" }
                     ?: "> $cmd\n${r?.why() ?: "c54x.org injoignable ($err)"}"

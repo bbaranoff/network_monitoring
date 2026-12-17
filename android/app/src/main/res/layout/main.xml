@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- v0.20: ONE interface, each feature in one place. Five destinations (bottom bar):
-     Réseau (BTS, MS, Banc, Console VTY, Cellule) · Trames · Téléphone (Appels, Messages, Intégration) · Site · Compte -->
+     Téléphone (Appels, Messages, Intégration) · Réseau (BTS, MS, Banc, Console VTY, Cellule) · Trames · Compte -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent" android:fitsSystemWindows="true" android:orientation="vertical">
 
     <LinearLayout android:id="@+id/topbar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical">
@@ -162,19 +162,12 @@
                         <Button android:id="@+id/btn_theme2" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Système" android:textAllCaps="false"/>
                     </LinearLayout>
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="À propos" android:paddingTop="18dp" android:textStyle="bold"/>
-                    <TextView android:id="@+id/about" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="4dp" android:paddingBottom="22dp" android:textSize="13sp" android:textIsSelectable="true"/>
+                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="À propos du projet" android:textStyle="bold" android:paddingTop="14dp"/>
+                    <TextView android:id="@+id/about" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="4dp" android:textSize="13sp" android:textIsSelectable="true"/>
+                    <GridLayout android:id="@+id/about_links" android:layout_width="match_parent" android:layout_height="wrap_content" android:columnCount="2" android:paddingBottom="22dp"/>
                 </LinearLayout>
             </LinearLayout>
         </ScrollView>
-
-        <!-- Site: ONE WebView for what c54x.org has and the app does not show natively -->
-        <LinearLayout android:id="@+id/panel_site" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
-            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="12dp" android:paddingRight="4dp">
-                <Spinner android:id="@+id/site_sel" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"/>
-                <Button android:id="@+id/site_reload" style="?android:attr/borderlessButtonStyle" android:layout_width="44dp" android:layout_height="44dp" android:minWidth="44dp" android:text="↻" android:textSize="20sp" android:textAllCaps="false" android:contentDescription="Recharger"/>
-            </LinearLayout>
-            <FrameLayout android:id="@+id/monitor_box" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"/>
-        </LinearLayout>
 
         <LinearLayout android:id="@+id/panel_frames" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
             <TextView android:id="@+id/frames_status" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="" android:textSize="12sp" android:paddingLeft="12dp" android:paddingRight="12dp"/>
@@ -208,7 +201,6 @@
         <Button android:id="@+id/tab_phone" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Téléphone" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_node" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Réseau" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_frames" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Trames" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
-        <Button android:id="@+id/tab_site" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Site" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_account" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Compte" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
     </LinearLayout>
 </LinearLayout>
