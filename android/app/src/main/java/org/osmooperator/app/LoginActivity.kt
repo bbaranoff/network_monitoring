@@ -6,6 +6,10 @@
 //   c54x://auth?code=K[&nouveau=1]             back from Google / GitHub (see Session.kt)
 //   c54x://login?u=<login>                     the login filled in (never the password)
 //   https://c54x.org/app/login?u=<login>       the same, App Link: the QR code of the sign-up on c54x.org
+//   https://c54x.org/app/login?jeton=J         App Link: the QR code of the signed-in console (« rejoindre le nœud
+//   c54x://login?jeton=J                       depuis l'appli »): J (one use, 2 minutes) is sent to the Worker
+//                                              (POST _auth/api/jeton), which answers the session of the same user
+// « Scanner le QR code de la console » reads that QR code with Google's code scanner (no camera permission).
 // « Entrer en visiteur » skips it: c54x.org read only (spectra, frames, logs), as the site's own visitor. A node of
 // the LAN / WireGuard is for the administrator of c54x.org only, once signed in (MainActivity, C54x.lanNode).
 package org.osmooperator.app
@@ -31,6 +35,10 @@ import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import org.json.JSONObject
 import kotlin.concurrent.thread
 
@@ -48,6 +56,7 @@ class LoginActivity : Activity() {
     private lateinit var btnGoogle: Button
     private lateinit var btnGithub: Button
     private lateinit var btnLogin: Button
+    private lateinit var btnScan: Button
     private var forgot = false
     private var mailOpen = true
     private var busy = false
@@ -66,7 +75,7 @@ class LoginActivity : Activity() {
         setContentView(build())
         email.setText(prefs.getString("c54x_login", "") ?: "")
         config()
-        handle(intent)
+        if (savedInstanceState == null) handle(intent)      // not again on a rotation: a jeton or a code serves once
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -158,6 +167,10 @@ class LoginActivity : Activity() {
         btnGithub = bigButton("Continuer avec GitHub", Color.rgb(36, 41, 47), Color.WHITE, R.drawable.logo_github)
         btnGithub.setOnClickListener { oauth("github") }
         card.add(btnGithub)
+        // the QR code of the console (signed in on c54x.org/web, « Vue d'ensemble »): the same account, nothing to type
+        btnScan = bigButton("Scanner le QR code de la console", Color.TRANSPARENT, fg, 0, ORANGE)
+        btnScan.setOnClickListener { scan() }
+        card.add(btnScan)
 
         // e-mail and password
         paneSignin = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
@@ -233,7 +246,7 @@ class LoginActivity : Activity() {
 
     private fun busy(on: Boolean) {
         busy = on
-        listOf(btnGoogle, btnLogin, btnSignup).forEach { it.isEnabled = !on; it.alpha = if (on) 0.6f else 1f }
+        listOf(btnGoogle, btnLogin, btnSignup, btnScan).forEach { it.isEnabled = !on; it.alpha = if (on) 0.6f else 1f }
         btnGithub.isEnabled = !on && btnGithub.tag != "off"
     }
 
@@ -319,9 +332,52 @@ class LoginActivity : Activity() {
         }
     }
 
+    // ── the QR code of the console ────────────────────────────────────────────
+    private fun scan() {
+        if (busy) return
+        val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        try {
+            GmsBarcodeScanning.getClient(this, opts).startScan()
+                .addOnSuccessListener { b ->
+                    val u = try { Uri.parse((b.rawValue ?: "").trim()) } catch (e: Exception) { null }
+                    val ours = u != null && ((u.scheme == "https" && u.host == Session.NODE && u.path?.startsWith("/app/login") == true) ||
+                        (u.scheme == "c54x" && u.host == "login"))
+                    if (ours) handle(Intent(Intent.ACTION_VIEW, u))
+                    else say("Ce QR code n'est pas celui de la console c54x.org (Vue d'ensemble, « Rejoindre le nœud depuis l'appli »).")
+                }
+                .addOnFailureListener { e -> say("Lecteur de QR code indisponible : ${e.message ?: e.javaClass.simpleName}. " +
+                    "L'appareil photo du téléphone ouvre aussi le QR code de la console dans l'appli.") }
+        } catch (e: Exception) {
+            say("Lecteur de QR code indisponible : ${e.message ?: e.javaClass.simpleName}. " +
+                "L'appareil photo du téléphone ouvre aussi le QR code de la console dans l'appli.")
+        }
+    }
+
+    /** The jeton of the console's QR code: one use, 2 minutes; the Worker answers the session of that user. */
+    private fun jeton(j: String) {
+        if (!Regex("^[A-Za-z0-9_-]{32}$").matches(j)) return say("Ce QR code n'est pas valide : affiches-en un nouveau dans la console.")
+        busy(true); say("Connexion à c54x.org…")
+        call("api/jeton", JSONObject().put("jeton", j)) { c, d ->
+            busy(false)
+            if (c == 200 && d != null && d.optBoolean("ok") && Session.save(this, d)) {
+                Toast.makeText(this, "Connecté à c54x.org", Toast.LENGTH_SHORT).show()
+                return@call done("")
+            }
+            say(when (c) {
+                400 -> "Ce QR code a expiré ou a déjà servi : affiches-en un nouveau dans la console (il vaut 2 minutes)."
+                429 -> "Trop d'essais : attends un quart d'heure."
+                -1 -> "c54x.org ne répond pas : vérifie la connexion Internet."
+                else -> "La connexion a échoué ($c)."
+            })
+        }
+    }
+
     // ── the links ─────────────────────────────────────────────────────────────
     private fun handle(i: Intent?) {
         val u = i?.data ?: return
+        val isLogin = (u.scheme == "c54x" && u.host == "login") ||
+            (u.scheme == "https" && u.host == Session.NODE && u.path?.startsWith("/app/login") == true)
+        if (isLogin) u.getQueryParameter("jeton")?.let { return jeton(it.trim()) }
         when {
             u.scheme == "c54x" && u.host == "auth" -> {
                 val code = u.getQueryParameter("code") ?: return
