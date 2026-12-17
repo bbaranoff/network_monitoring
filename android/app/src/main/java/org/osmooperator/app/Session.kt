@@ -94,6 +94,9 @@ object Session {
         val age = ((expires(c) - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
         cm.setCookie(SITE, "g_s2=$v; Domain=c54x.org; Path=/web; Max-Age=$age; Secure; HttpOnly")
         cm.setCookie("https://m.c54x.org", "g_s2=$v; Domain=c54x.org; Path=/web; Max-Age=$age; Secure; HttpOnly")
+        // the marker of the site (no secret, as the Worker sets it): the menu of every c54x.org page in the app shows
+        // « signed in » (web console, 📱 QR appli, sign out) instead of « sign in / sign up »
+        cm.setCookie(SITE, "c54x_in=1; Domain=c54x.org; Path=/; Max-Age=$age; Secure; SameSite=Lax")
         cm.flush()
     }
 
