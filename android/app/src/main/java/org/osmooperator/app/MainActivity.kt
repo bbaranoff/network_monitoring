@@ -42,6 +42,12 @@
 //
 // MODES: Basique (Téléphone, Site, Compte) / Medium (+ Réseau, Trames, Intégration) / Expert (+ VTY console, trunk).
 //
+// v0.21 - A NORMAL PHONE FIRST: Téléphone is the first tab and the start screen. On c54x.org without a SIP account it
+// is the native phone + SMS of « Mon mobile » (Tel.kt: one state-coloured button to launch / relaunch / stop it,
+// keypad, call / answer / hang up, the call's sound through api/son, conversations), in place of the web console's
+// « Mon mobile » and « Messager » (gone from Site). The VTY console is the administrator's only (Expert), and the
+// bench's Démarrer / Arrêter too: the others read the services, the logs, the frames and the spectra.
+//
 // v0.4: same pages as the postmarketOS app - Messages (bubbles), Radio in three
 // panes (Cellule, Trames, Journal), Node one pane at a time, light theme by
 // default, "Forcer la 2G" (carrier privileges, else the hidden radio-info
@@ -120,7 +126,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
-const val VERSION = "0.20.0"
+const val VERSION = "0.21.0"
 
 class MainActivity : Activity() {
     private lateinit var core: Core
@@ -161,6 +167,7 @@ class MainActivity : Activity() {
     private lateinit var radioCells: TextView
 
     private var tab = "phone"
+    private lateinit var tel: C54xPhone      // Téléphone on c54x.org without SIP: the native phone + SMS (Tel.kt)
     private var gated = false               // no session yet: the door (LoginActivity) instead of this screen
     private var monitor: WebView? = null    // the monitor of c54x.org, made when first shown
     private var telPage = "calls"           // calls | msgs | integ (tab Téléphone)
@@ -189,7 +196,9 @@ class MainActivity : Activity() {
     private var bancLogs = JSONArray()             // c54x.org: the logs api/journaux offers (pane "Banc")
     private val mode get() = prefs.getInt("mode", 1)
     private val enrolled get() = prefs.contains("sip_user")
-    private val nodePages get() = if (mode == 2) listOf("bts", "ms", "banc", "console", "cell") else listOf("bts", "ms", "banc", "cell")
+    // the VTY console: the administrator only (Expert), never the phone - the phone is the tab Téléphone
+    private val consoleOn get() = mode == 2 && (C54x.admin(this) || !onC54x)
+    private val nodePages get() = if (consoleOn) listOf("bts", "ms", "banc", "console", "cell") else listOf("bts", "ms", "banc", "cell")
     private val NODE_TITLES = mapOf("bts" to "Spectre BTS (descendant) : ce que la BTS émet",
         "ms" to "Spectre MS (montant) : ce que les téléphones émettent",
         "banc" to "Le banc : chaîne, cœur de réseau, journaux", "console" to "Console VTY",
@@ -367,10 +376,10 @@ class MainActivity : Activity() {
             override fun onNothingSelected(p: AdapterView<*>?) {}
         }
         siteList()
-        findViewById<Button>(R.id.btn_my_mobile).setOnClickListener { openInApp(C54x.WEB + "#etat") }
         findViewById<TextView>(R.id.about).text = "Network Monitor $VERSION\n" +
-            "Un téléphone du banc osmo-operator : radio vue par Android, trames LAPDm / DTAP / S1AP, " +
-            "et le nœud lui-même - c54x.org par défaut (le projet : onglet Site).\nc54x.org · GPL-3.0"
+            "Un téléphone du banc osmo-operator : ton mobile GSM de c54x.org en téléphone et SMS natifs (onglet Téléphone), " +
+            "radio vue par Android, trames LAPDm / DTAP / S1AP, spectres, services et journaux du nœud - " +
+            "c54x.org par défaut (le projet : onglet Site).\nc54x.org · GPL-3.0"
         btnAnswer = findViewById(R.id.btn_answer)
         btnHangup = findViewById(R.id.btn_hangup)
         node = findViewById(R.id.node)
@@ -398,7 +407,7 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.btn_spk).setOnClickListener { speaker(!speakerOn); (it as Button).text = if (speakerOn) "Haut-parleur ✓" else "Haut-parleur" }
         findViewById<Button>(R.id.msg_send).setOnClickListener { sendSms() }
-        findViewById<Button>(R.id.tel_wipe).setOnClickListener { wipe() }
+        findViewById<Button>(R.id.tel_wipe).setOnClickListener { if (c54xTel()) tel.wipe() else wipe() }
         findViewById<Button>(R.id.btn_2g).setOnClickListener { force2g(true) }
         findViewById<Button>(R.id.btn_auto).setOnClickListener { force2g(false) }
         listOf("bts" to R.id.sub_bts, "ms" to R.id.sub_ms, "banc" to R.id.sub_banc, "console" to R.id.sub_console, "cell" to R.id.sub_cell)
@@ -472,6 +481,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.tab_site).setOnClickListener { show("site") }
         findViewById<Button>(R.id.tab_account).setOnClickListener { show("account") }
         spectrum.onSwipe = { dir -> nodeStep(-dir) }          // swipe left: the next pane
+        tel = C54xPhone(this, findViewById(R.id.panel_c54x_tel), dark, { signIn() }, { telGo("msgs") })
+        tel.start()
 
         // The SIP stack belongs to the process, not to this screen: with the
         // proxy on, the native Phone app drives it while the activity is gone.
@@ -518,8 +529,8 @@ class MainActivity : Activity() {
         }
     }
 
-    /** The home destination: Réseau, or Téléphone in Basique mode. */
-    private fun homeTab() = if (mode == 0) "phone" else "node"
+    /** The home destination: Téléphone (the phone + SMS of « Mon mobile », or the SIP phone of a LAN node). */
+    private fun homeTab() = "phone"         // v0.21: the phone and its SMS first, whatever the mode
 
     /** Who the session is on c54x.org (administrator or not), asked once in a while. */
     private fun checkAdmin() {
@@ -572,6 +583,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (gated) { super.onDestroy(); return }
+        if (::tel.isInitialized) tel.stop()
         monitor?.destroy()
         frameSource?.stop()
         core.removeListener(listener)
@@ -656,9 +668,7 @@ class MainActivity : Activity() {
     private var siteItems = listOf<Pair<String, String>>()
     private var siteUrl = ""                 // the entry of the dropdown last asked
     private fun siteEntries(admin: Boolean) = listOf(
-        "Mon mobile (console : lancer, écho, son)" to C54x.WEB + "#etat",
-        "Machine et services" to C54x.WEB + "#machine",
-        "Messager" to C54x.WEB + "#sms") +
+        "Machine et services" to C54x.WEB + "#machine") +
         (if (admin) listOf("Cœur de réseau (administrateur)" to C54x.WEB + "#coeur") else emptyList()) + listOf(
         "Telnet : le VTY de ton mobile" to "https://c54x.org/telnet/",
         "c54x.org — Accueil" to "https://c54x.org/", "Wiki" to "https://c54x.org/wiki/",
@@ -695,6 +705,7 @@ class MainActivity : Activity() {
         thread { Session.signOutRemote(v) }
         Session.clear(this)
         C54x.setAdmin(this, false)
+        if (::tel.isInitialized) tel.forget()
         if (C54x.telForget(this)) {                 // its telephone goes with it
             core.calls.forEach { it.terminate() }
             core.clearAccounts(); core.clearAllAuthInfo()
@@ -852,18 +863,28 @@ class MainActivity : Activity() {
 
     private fun integOn() = tab == "phone" && telPage == "integ" && enrolled
 
+    /** Téléphone on c54x.org without a SIP account: the native phone + SMS of « Mon mobile » (Tel.kt). */
+    private fun c54xTel() = !enrolled && onC54x
+
+    /** Téléphone, on one of its pages (calls | msgs): from Tel.kt (an incoming call, « SMS » of the keypad). */
+    fun telGo(page: String) { telPage = page; show("phone") }
+
+    /** The unread SMS of « Mon mobile », on the Messages button. */
+    fun telBadge(n: Int) { findViewById<Button>(R.id.sub_msgs).text = if (n > 0) "Messages ($n)" else "Messages" }
+
     private fun show(name: String) {
         tab = name
         val phone = name == "phone"
-        if (phone && !enrolled) telPage = "calls"
-        if (phone && telPage == "integ" && mode == 0) telPage = "calls"
+        val ctel = phone && c54xTel()
+        if (phone && !enrolled && !ctel) telPage = "calls"
+        if (phone && telPage == "integ" && (mode == 0 || !enrolled)) telPage = "calls"
         val msgs = phone && enrolled && telPage == "msgs"
-        vis(R.id.scroll, name != "site" && name != "frames" && !msgs)
+        vis(R.id.scroll, name != "site" && name != "frames" && !msgs && !ctel)
+        vis(R.id.panel_c54x_tel, ctel)
+        if (::tel.isInitialized) { if (ctel) tel.show(telPage) else tel.visible = false }
         vis(R.id.panel_frames, name == "frames")
         vis(R.id.panel_messages, msgs)
         vis(R.id.panel_site, name == "site")
-        vis(R.id.panel_nosip, phone && !enrolled && onC54x)
-        vis(R.id.nosip_admin, C54x.admin(this))
         vis(R.id.panel_join, phone && !enrolled && !onC54x)
         vis(R.id.panel_phone, phone && enrolled && telPage == "calls")
         vis(R.id.panel_proxy, integOn())
@@ -873,8 +894,8 @@ class MainActivity : Activity() {
         if (name == "site") loadMonitor(false)
         if (name == "account") c54xNote()
         vis(R.id.nav_node, name == "node")
-        vis(R.id.nav_tel, phone && enrolled)
-        vis(R.id.sub_integ, mode >= 1)
+        vis(R.id.nav_tel, phone && (enrolled || ctel))
+        vis(R.id.sub_integ, mode >= 1 && enrolled)
         listOf("calls" to R.id.sub_calls, "msgs" to R.id.sub_msgs, "integ" to R.id.sub_integ).forEach { (k, id) ->
             findViewById<View>(id).alpha = if (k == telPage) 1f else 0.5f
         }
@@ -904,7 +925,7 @@ class MainActivity : Activity() {
         vis(R.id.services, p == "banc" && !onC54x)
         vis(R.id.panel_console, p == "console")
         vis(R.id.panel_radio, p == "cell")
-        vis(R.id.sub_console, mode == 2)
+        vis(R.id.sub_console, consoleOn)
         listOf("bts" to R.id.sub_bts, "ms" to R.id.sub_ms, "banc" to R.id.sub_banc, "console" to R.id.sub_console, "cell" to R.id.sub_cell)
             .forEach { (k, id) -> findViewById<View>(id).alpha = if (k == p) 1f else 0.5f }
         bancAt = 0
@@ -957,6 +978,7 @@ class MainActivity : Activity() {
 
     private fun tick() {
         val now = SystemClock.elapsedRealtime()
+        if (::tel.isInitialized) tel.tick()
         if (callSince != 0L && callCard.visibility == View.VISIBLE) {
             val sec = (now - callSince) / 1000
             callInfo.text = "En communication · %02d:%02d".format(sec / 60, sec % 60)
@@ -1092,6 +1114,7 @@ class MainActivity : Activity() {
             val admin = C54x.admin(this)
             findViewById<View>(R.id.btn_banc_start).isEnabled = admin && !en
             findViewById<View>(R.id.btn_banc_stop).isEnabled = admin && !en
+            vis(R.id.btn_banc_start, admin); vis(R.id.btn_banc_stop, admin)       // the others: read only
             val sb = StringBuilder("Chaîne\n")
             for (i in 0 until et.length()) {
                 val e = et.getJSONObject(i); val p = e.opt("pid")
@@ -1448,7 +1471,7 @@ class MainActivity : Activity() {
         val h = host
         if (onC54x) {
             status.text = "L'invitation SIP vient d'un nœud local (administrateur). Sur c54x.org, ton mobile et ton numéro " +
-                "sont dans la console : onglet Site, Mon mobile."
+                "sont dans l'onglet Téléphone."
             return
         }
         if (pseudo.isEmpty() || code.isEmpty()) {

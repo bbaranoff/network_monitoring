@@ -29,13 +29,6 @@
         <ScrollView android:id="@+id/scroll" android:layout_width="match_parent" android:layout_height="match_parent" android:fillViewport="true">
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingLeft="16dp" android:paddingRight="16dp">
 
-                <!-- Téléphone, no SIP account, on c54x.org: the mobile lives in the console -->
-                <LinearLayout android:id="@+id/panel_nosip" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:visibility="gone" android:paddingTop="24dp">
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:textSize="16sp" android:text="Téléphone SIP : disponible sur un nœud local (administrateur). Sur c54x.org, ton mobile est dans la console."/>
-                    <Button android:id="@+id/btn_my_mobile" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Ouvrir « Mon mobile » dans la console" android:textAllCaps="false"/>
-                    <TextView android:id="@+id/nosip_admin" android:layout_width="match_parent" android:layout_height="wrap_content" android:paddingTop="10dp" android:textSize="12sp" android:visibility="gone" android:text="Administrateur : un nœud local ou WireGuard se règle dans Compte ; son invitation donne alors un numéro ici."/>
-                </LinearLayout>
-
                 <LinearLayout android:id="@+id/panel_join" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical">
                     <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Rejoindre un nœud : un numéro du réseau, sans carte SIM." android:textSize="16sp" android:paddingBottom="8dp"/>
                     <EditText android:id="@+id/user" android:layout_width="match_parent" android:layout_height="wrap_content" android:hint="Pseudo (ou identifiant SIP)" android:inputType="text"/>
@@ -196,6 +189,9 @@
             <ListView android:id="@+id/frames_list" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:divider="@null" android:transcriptMode="normal" android:stackFromBottom="false"/>
         </LinearLayout>
 
+        <!-- Téléphone on c54x.org (no SIP account): the native phone and SMS of « Mon mobile » (Tel.kt, built in code) -->
+        <LinearLayout android:id="@+id/panel_c54x_tel" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone"/>
+
         <LinearLayout android:id="@+id/panel_messages" android:layout_width="match_parent" android:layout_height="match_parent" android:orientation="vertical" android:visibility="gone">
             <EditText android:id="@+id/msg_to" android:layout_width="match_parent" android:layout_height="wrap_content" android:layout_marginLeft="12dp" android:layout_marginRight="12dp" android:hint="À (numéro)" android:inputType="phone"/>
             <ScrollView android:id="@+id/msg_scroll" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1" android:fillViewport="true">
@@ -209,9 +205,9 @@
     </FrameLayout>
 
     <LinearLayout android:id="@+id/tabbar" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <Button android:id="@+id/tab_phone" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Téléphone" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_node" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Réseau" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_frames" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Trames" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
-        <Button android:id="@+id/tab_phone" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Téléphone" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_site" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Site" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
         <Button android:id="@+id/tab_account" style="?android:attr/borderlessButtonStyle" android:layout_width="0dp" android:layout_height="56dp" android:layout_weight="1" android:text="Compte" android:textAllCaps="false" android:textSize="12sp" android:minWidth="0dp" android:paddingLeft="2dp" android:paddingRight="2dp"/>
     </LinearLayout>

@@ -22,7 +22,7 @@ import java.net.URL
 object C54x {
     const val WEB = "https://m.c54x.org/web/"
     const val API = WEB + "api/"
-    const val UA = "NetworkMonitor-Android/0.20.0"
+    const val UA = "NetworkMonitor-Android/0.21.0"
 
     class Reply(val code: Int, val text: String) {
         val json: JSONObject? get() = try { JSONObject(text) } catch (e: Exception) { null }
