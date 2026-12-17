@@ -79,7 +79,15 @@ LOC_3GPP_LAC_CI = 1 << 0       # MM_MODEM_LOCATION_SOURCE_3GPP_LAC_CI (1 << 1 se
 ACT_5GNR = 1 << 15             # MM_MODEM_ACCESS_TECHNOLOGY_5GNR
 
 APP_ID = "org.osmocom.NetworkMonitor"
-VERSION = "0.11.2"
+VERSION = "0.12.0"
+
+# c54x.org : le site du projet. La porte « Se connecter » et les pages utiles,
+# ouvertes depuis le menu (navigateur par defaut du systeme).
+C54X_SITE = "https://c54x.org/"
+C54X_SIGNIN = "https://c54x.org/web/_auth/"
+C54X_WIKI = "https://c54x.org/wiki/"
+C54X_GIT = "https://c54x.org/git/"
+C54X_FAQ = "https://c54x.org/faq/"
 HISTORY_S = 600          # 10 min d historique par mesure
 POLL_S = 2               # cadence de lecture
 FRAMES_MAX = 2000        # trames gardees a l ecran
@@ -2987,10 +2995,20 @@ class Window(NodeUi, Adw.ApplicationWindow):
         self.dot = Gtk.Box(css_classes=["dot"], valign=Gtk.Align.CENTER, margin_start=6, visible=False)
         header.pack_start(self.dot)
         menu = Gio.Menu()
-        menu.append("Balayer les réseaux", "win.scan")
-        menu.append("Enregistrer en CSV", "win.record")
-        menu.append("Effacer le journal", "win.clear")
-        menu.append("Démarrage rapide", "win.quick")
+        outils = Gio.Menu()
+        outils.append("Balayer les réseaux", "win.scan")
+        outils.append("Enregistrer en CSV", "win.record")
+        outils.append("Effacer le journal", "win.clear")
+        outils.append("Démarrage rapide", "win.quick")
+        menu.append_section(None, outils)
+        # c54x.org : la porte de connexion et les pages du projet.
+        site = Gio.Menu()
+        site.append("Se connecter à c54x.org", "win.site_signin")
+        site.append("c54x.org — Accueil", "win.site_home")
+        site.append("Wiki", "win.site_wiki")
+        site.append("Git", "win.site_git")
+        site.append("FAQ", "win.site_faq")
+        menu.append_section(None, site)
         menu.append("À propos", "win.about")
         header.pack_end(Gtk.MenuButton(icon_name="open-menu-symbolic", menu_model=menu))
         self.rec_icon = Gtk.Image(icon_name="media-record-symbolic", visible=False, css_classes=["error"])
@@ -3028,7 +3046,12 @@ class Window(NodeUi, Adw.ApplicationWindow):
                       else int(self.settings.get("mode", 2 if demo else 1)))
 
         for name, cb in (("scan", self.on_scan), ("clear", lambda *_: self.events.remove_all()),
-                         ("quick", lambda *_: self.open_quick()), ("about", self.on_about)):
+                         ("quick", lambda *_: self.open_quick()), ("about", self.on_about),
+                         ("site_signin", lambda *_: self.open_uri(C54X_SIGNIN)),
+                         ("site_home", lambda *_: self.open_uri(C54X_SITE)),
+                         ("site_wiki", lambda *_: self.open_uri(C54X_WIKI)),
+                         ("site_git", lambda *_: self.open_uri(C54X_GIT)),
+                         ("site_faq", lambda *_: self.open_uri(C54X_FAQ))):
             a = Gio.SimpleAction.new(name, None); a.connect("activate", cb); self.add_action(a)
         rec = Gio.SimpleAction.new_stateful("record", None, GLib.Variant.new_boolean(False))
         rec.connect("change-state", self.on_record); self.add_action(rec)
@@ -3600,9 +3623,20 @@ class Window(NodeUi, Adw.ApplicationWindow):
             return False
         GLib.timeout_add(4000, shoot, 0)
 
+    def open_uri(self, uri):
+        """Ouvre une page de c54x.org dans le navigateur par défaut."""
+        try:
+            Gtk.UriLauncher(uri=uri).launch(self, None, None)
+        except Exception:
+            try:
+                Gio.AppInfo.launch_default_for_uri(uri, None)
+            except Exception as e:
+                self.add_event("Impossible d'ouvrir %s : %s" % (uri, e))
+
     def on_about(self, *_):
         Adw.AboutDialog(application_name="Network Monitor", application_icon=APP_ID, version=VERSION,
-                        developer_name="banc Osmocom", comments="Cellule, signal, voisines et journal, "
+                        developer_name="banc Osmocom", website=C54X_SITE,
+                        comments="Cellule, signal, voisines et journal, "
                         "lus dans ModemManager ; trames LAPDm / DTAP / S1AP relayées par le tableau de bord du banc. "
                         "Dans l'esprit de Network Signal Guru, pour postmarketOS.",
                         license_type=Gtk.License.GPL_3_0).present(self)

@@ -16,4 +16,17 @@
         <item name="android:navigationBarColor">#08142A</item>
         <item name="android:windowBackground">@android:color/black</item>
     </style>
+
+    <!-- The light theme: the same sunset orange of c54x.org as the accent, on the
+         idle-desktop wallpaper. Material Light, just repainted. -->
+    <style name="TelcoLight" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorPrimary">#FFF6EFE7</item>
+        <item name="android:colorPrimaryDark">#FFE8DCCB</item>
+        <item name="android:colorAccent">#FF7A00</item>
+        <item name="android:colorControlActivated">#FF7A00</item>
+        <item name="android:colorControlHighlight">#33FF7A00</item>
+        <item name="android:textColorLink">#D85F00</item>
+        <item name="android:statusBarColor">#FFF0E4D4</item>
+        <item name="android:navigationBarColor">#FFF0E4D4</item>
+    </style>
 </resources>

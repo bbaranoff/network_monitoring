@@ -72,6 +72,7 @@ import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -264,7 +265,7 @@ class MainActivity : Activity() {
         // (3 was a separate "Télécom" theme: now the dark one.)
         val th = if (th0 == 3) 1 else th0
         dark = th == 1 || (th == 2 && night)
-        setTheme(if (dark) R.style.Telco else android.R.style.Theme_Material_Light_NoActionBar)
+        setTheme(if (dark) R.style.Telco else R.style.TelcoLight)
         super.onCreate(savedInstanceState)
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(R.layout.main)
@@ -295,6 +296,21 @@ class MainActivity : Activity() {
         frames = FrameAdapter(this, dark)
         framesList.adapter = frames
         callCard.background = GradientDrawable().apply { cornerRadius = 48f; setColor(Color.argb(46, 38, 162, 105)) }
+
+        // A touch of modern: the top bar and the bottom tab bar get a rounded,
+        // lightly tinted panel, orange like c54x.org. The wallpaper stays visible
+        // around them. Dark and light each keep their own veil.
+        val barColor = if (dark) Color.argb(150, 13, 28, 51) else Color.argb(170, 255, 246, 239)
+        findViewById<View>(R.id.topbar).background = GradientDrawable().apply {
+            cornerRadii = floatArrayOf(0f, 0f, 0f, 0f, dp(22f).toFloat(), dp(22f).toFloat(), dp(22f).toFloat(), dp(22f).toFloat())
+            setColor(barColor)
+        }
+        findViewById<View>(R.id.tabbar).background = GradientDrawable().apply {
+            cornerRadii = floatArrayOf(dp(22f).toFloat(), dp(22f).toFloat(), dp(22f).toFloat(), dp(22f).toFloat(), 0f, 0f, 0f, 0f)
+            setColor(barColor)
+        }
+        // The overflow menu: the c54x.org door and pages, plus "À propos".
+        findViewById<Button>(R.id.btn_menu).setOnClickListener { v -> siteMenu(v) }
         btnAnswer = findViewById(R.id.btn_answer)
         btnHangup = findViewById(R.id.btn_hangup)
         node = findViewById(R.id.node)
@@ -523,6 +539,49 @@ class MainActivity : Activity() {
         box.addView(body, wrap()); box.addView(cap, wrap())
         msgList.addView(box, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(8f) })
         msgScroll.post { msgScroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    /** The overflow menu: c54x.org sign-in and pages, and "À propos". */
+    private fun siteMenu(anchor: View) {
+        val m = PopupMenu(this, anchor)
+        val signin = m.menu.add("Se connecter à c54x.org")
+        val home = m.menu.add("c54x.org — Accueil")
+        val wiki = m.menu.add("Wiki")
+        val git = m.menu.add("Git")
+        val faq = m.menu.add("FAQ")
+        val about = m.menu.add("À propos")
+        m.setOnMenuItemClickListener { item ->
+            when (item) {
+                signin -> openUrl("https://c54x.org/web/_auth/")
+                home -> openUrl("https://c54x.org/")
+                wiki -> openUrl("https://c54x.org/wiki/")
+                git -> openUrl("https://c54x.org/git/")
+                faq -> openUrl("https://c54x.org/faq/")
+                about -> aboutDialog()
+            }
+            true
+        }
+        m.show()
+    }
+
+    private fun aboutDialog() {
+        android.app.AlertDialog.Builder(this)
+            .setTitle("Network Monitor")
+            .setMessage("Version 0.12.0\n\n" +
+                "Un téléphone du banc osmo-operator : radio vue par Android, " +
+                "trames LAPDm / DTAP / S1AP du tableau de bord, et le nœud lui-même.\n\n" +
+                "c54x.org · GPL-3.0")
+            .setPositiveButton("c54x.org") { _, _ -> openUrl("https://c54x.org/") }
+            .setNegativeButton("Fermer", null)
+            .show()
+    }
+
+    private fun openUrl(url: String) {
+        try {
+            startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            android.widget.Toast.makeText(this, "Impossible d'ouvrir $url", android.widget.Toast.LENGTH_SHORT).show()
+        }
     }
 
     private fun showStatus() {
