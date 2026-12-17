@@ -139,9 +139,10 @@
                             <Button android:id="@+id/btn_c54x_auth" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Se connecter" android:textAllCaps="false"/>
                         </LinearLayout>
                     </LinearLayout>
-                    <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Autre nœud : IP locale, WireGuard ou VPS" android:textStyle="bold"/>
-                    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
-                        <EditText android:id="@+id/node" android:layout_width="0dp" android:layout_height="wrap_content" android:hint="192.168.1.20" android:inputType="textUri" android:layout_weight="1"/>
+                    <!-- another node: the ADMINISTRATOR of c54x.org only (C54x.lanNode); everyone else is on c54x.org -->
+                    <TextView android:id="@+id/node_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Nœud : c54x.org, ou (administrateur) une IP locale / WireGuard" android:textStyle="bold"/>
+                    <LinearLayout android:id="@+id/node_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+                        <EditText android:id="@+id/node" android:layout_width="0dp" android:layout_height="wrap_content" android:hint="c54x.org" android:inputType="textUri" android:layout_weight="1"/>
                         <Button android:id="@+id/btn_node" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="OK" android:textAllCaps="false"/>
                     </LinearLayout>
                     <LinearLayout android:id="@+id/panel_trunk" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:paddingTop="14dp">
@@ -177,8 +178,13 @@
             <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal" android:gravity="center_vertical" android:paddingLeft="12dp" android:paddingRight="4dp">
                 <TextView android:id="@+id/monitor_badge" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="★ c54x.org" android:textStyle="bold" android:textColor="#FFFFFF" android:textSize="13sp" android:paddingLeft="10dp" android:paddingRight="10dp" android:paddingTop="3dp" android:paddingBottom="3dp"/>
                 <TextView android:id="@+id/monitor_who" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:textSize="12sp" android:paddingLeft="8dp" android:singleLine="true" android:ellipsize="end"/>
+                <Button android:id="@+id/monitor_login" style="?android:attr/borderlessButtonStyle" android:layout_width="wrap_content" android:layout_height="44dp" android:text="Se connecter" android:textSize="13sp" android:textAllCaps="false" android:visibility="gone"/>
                 <Button android:id="@+id/monitor_reload" style="?android:attr/borderlessButtonStyle" android:layout_width="44dp" android:layout_height="44dp" android:minWidth="44dp" android:text="↻" android:textSize="20sp" android:textAllCaps="false" android:contentDescription="Recharger"/>
             </LinearLayout>
+            <!-- the quick entries: the console's sections and the pages of c54x.org, all in the WebView below -->
+            <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content" android:scrollbars="none" android:paddingLeft="6dp" android:paddingRight="6dp">
+                <LinearLayout android:id="@+id/monitor_chips" android:layout_width="wrap_content" android:layout_height="wrap_content" android:orientation="horizontal" android:paddingBottom="4dp"/>
+            </HorizontalScrollView>
             <LinearLayout android:id="@+id/monitor_out" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="vertical" android:padding="16dp" android:visibility="gone">
                 <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:text="c54x.org est le nœud par défaut : connecte-toi (Google, GitHub ou ton e-mail) et son moniteur s'ouvre ici." android:textSize="16sp"/>
                 <Button android:id="@+id/monitor_signin" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Se connecter à c54x.org" android:textAllCaps="false" android:layout_marginTop="12dp"/>

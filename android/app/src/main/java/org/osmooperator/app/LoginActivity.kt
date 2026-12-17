@@ -6,7 +6,8 @@
 //   c54x://auth?code=K[&nouveau=1]             back from Google / GitHub (see Session.kt)
 //   c54x://login?u=<login>                     the login filled in (never the password)
 //   https://c54x.org/app/login?u=<login>       the same, App Link: the QR code of the sign-up on c54x.org
-// « Utiliser un autre nœud » skips it: the app as before, on a node of the LAN / WireGuard.
+// « Entrer en visiteur » skips it: c54x.org read only (spectra, frames, logs), as the site's own visitor. A node of
+// the LAN / WireGuard is for the administrator of c54x.org only, once signed in (MainActivity, C54x.lanNode).
 package org.osmooperator.app
 
 import android.app.Activity
@@ -200,7 +201,7 @@ class LoginActivity : Activity() {
             setPadding(dp(18f), dp(28f), dp(18f), dp(28f))
         }
         root.addView(card, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        root.add(link("Utiliser un autre nœud (réseau local, WireGuard), sans compte c54x.org") { withoutAccount() }.apply {
+        root.add(link("Entrer en visiteur, sans compte : c54x.org en lecture seule (spectres, trames, journaux)") { withoutAccount() }.apply {
             gravity = Gravity.CENTER; textSize = 14f
             setShadowLayer(6f, 0f, 0f, if (dark) Color.BLACK else Color.WHITE)
         }, 14f)

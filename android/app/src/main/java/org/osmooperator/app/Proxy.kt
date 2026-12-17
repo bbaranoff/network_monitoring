@@ -42,9 +42,8 @@ object Proxy {
 
     /** POST (body) or GET (null) on the node; null when it cannot be reached. */
     fun call(ctx: Context, path: String, body: JSONObject?): JSONObject? {
-        val p = prefs(ctx)
-        val host = p.getString("node", "") ?: ""
-        if (host.isEmpty()) return null
+        // a LAN / WireGuard node only (an administrator's): c54x.org has no proxy service
+        val host = C54x.lanNode(ctx) ?: return null
         return try {
             val c = URL("http://$host:$PORT$path").openConnection() as HttpURLConnection
             c.connectTimeout = 6000

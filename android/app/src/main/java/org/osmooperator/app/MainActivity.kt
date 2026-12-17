@@ -2,8 +2,10 @@
 // A phone of the bench that needs no SIM, the radio seen by Android, and the
 // node itself (spectrum, services, VTY console, outbound trunk).
 //
-// EVERYTHING STARTS FROM ONE ADDRESS, the node (local IP, WireGuard, VPS),
-// typed once in "Compte":
+// THE NODE IS c54x.org (v0.14): spectra, frames, services, logs, VTY and the bench are read from its web
+// console's API (C54x.kt, https://m.c54x.org/web/api/..., session cookie g_s2, or read-only as a visitor),
+// and every page of c54x.org opens in the app (tab "c54x"). The administrator of c54x.org (api/etat:
+// visiteur false) may still point the app at a LAN / WireGuard node, typed in "Compte":
 //   http://<node>:8081/psd?src=bts|ms   I/Q spectrum of the bench (fft-web)
 //   http://<node>:8090/api/etat         processes and VTYs (osmo-reglages)
 //   http://<node>:8090/api/console      one VTY command
@@ -76,6 +78,8 @@ import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -144,7 +148,7 @@ class MainActivity : Activity() {
     private var monitor: WebView? = null    // the monitor of c54x.org, made when first shown
     private var radioPage = "cell"          // cell | frames | log
     private var nodePage = 0                // index in nodePages
-    private var frameSource: FrameSource? = null
+    private var frameSource: FrameFeed? = null
     private var framesHost = ""
     private var framesPaused = false
     private val framesPending = ArrayList<Frame>()
@@ -159,11 +163,18 @@ class MainActivity : Activity() {
     private var vty = JSONArray()
     private var online = "Hors ligne"
 
-    private val host get() = prefs.getString("node", "") ?: ""
+    // the node: c54x.org, or the LAN / WireGuard node of an administrator (C54x.lanNode, kept in `lan`)
+    private var lan: String? = null
+    private val host get() = lan ?: Session.NODE
+    private val onC54x get() = lan == null
+    private var psdAt = 0L
+    private var signInAsked = false
+    private var bancLogs = JSONArray()             // c54x.org: the logs api/journaux offers (pane "Banc")
     private val mode get() = prefs.getInt("mode", 1)
     private val enrolled get() = prefs.contains("sip_user")
     private val nodePages get() = if (mode == 2) listOf("bts", "ms", "services", "console", "banc") else listOf("bts", "ms", "services", "banc")
-    private val NODE_TITLES = mapOf("bts" to "Spectre BTS (descendant)", "ms" to "Spectre MS (montant)",
+    private val NODE_TITLES = mapOf("bts" to "Spectre BTS (descendant) : ce que la BTS émet",
+        "ms" to "Spectre MS (montant) : ce que les téléphones émettent",
         "services" to "Services", "console" to "Console VTY", "banc" to "Banc")
     // the logs the pane "Banc" can show: the chain, then the core daemons
     private val BANC_LOGS = listOf("mobile", "pont", "dsp", "qemu", "osmocon", "BTS", "BSC", "MSC", "HLR")
@@ -335,6 +346,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.tab_monitor).setOnClickListener { show("monitor") }
         findViewById<Button>(R.id.monitor_reload).setOnClickListener { loadMonitor(true) }
         findViewById<Button>(R.id.monitor_signin).setOnClickListener { signIn() }
+        findViewById<Button>(R.id.monitor_login).setOnClickListener { signIn() }
         findViewById<Button>(R.id.btn_c54x_monitor).setOnClickListener { show("monitor") }
         findViewById<Button>(R.id.btn_c54x_auth).setOnClickListener { if (Session.valid(this)) signOut() else signIn() }
         btnAnswer = findViewById(R.id.btn_answer)
@@ -467,21 +479,48 @@ class MainActivity : Activity() {
         .filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
         if (wanted.isNotEmpty()) requestPermissions(wanted.toTypedArray(), 1)
 
-        node.setText(host)
+        refreshNode()
         if (enrolled) register()
         applyMode()
         // signed in to c54x.org: its monitor first; else, first run: the quick start takes the screen
         show(if (Session.valid(this) && (Bench.core?.callsNb ?: 0) == 0) "monitor"
             else if (!prefs.getBoolean("quick_done", false)) "quick" else if (mode == 0 || enrolled) "phone" else "radio")
-        if (host.isNotEmpty()) trunk(null)
+        trunk(null)
         netNote()
+        checkAdmin()
+    }
+
+    /** The node of the app: c54x.org, unless the administrator typed a LAN / WireGuard one. The field
+     *  shows only to the administrator; anyone else saved on a LAN node goes back to c54x.org. */
+    private fun refreshNode() {
+        val before = host
+        lan = C54x.lanNode(this)
+        val admin = C54x.admin(this)
+        vis(R.id.node_label, admin)
+        vis(R.id.node_row, admin)
+        node.setText(lan ?: Session.NODE)
+        if (host != before) {
+            etatAt = 0; bancAt = 0; vty = JSONArray(); services.text = ""; bancLogs = JSONArray()
+            if (!onC54x) findViewById<Spinner>(R.id.banc_log_sel).adapter =
+                ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, BANC_LOGS)
+            trunk(null)
+            if (tab == "radio") ensureFrames()
+        }
+    }
+
+    /** Who the session is on c54x.org (administrator or not), asked once in a while. */
+    private fun checkAdmin() {
+        bg({ JSONObject().put("a", C54x.refreshAdmin(this) ?: JSONObject.NULL) }) { _, _ ->
+            refreshNode()
+            if (tab == "monitor") monitorChips()
+        }
     }
 
     /** Back from the door (LoginActivity), signed in: the monitor. */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("moniteur", false)) { monitorFor = ""; show("monitor") }
+        if (intent.getBooleanExtra("moniteur", false)) { monitorFor = ""; signInAsked = false; show("monitor"); checkAdmin() }
     }
 
     override fun onResume() {
@@ -577,26 +616,21 @@ class MainActivity : Activity() {
         msgScroll.post { msgScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
-    /** The overflow menu: c54x.org sign-in and pages, and "À propos". */
+    /** The overflow menu: c54x.org sign-in and pages (opened IN the app), and "À propos". */
     private fun siteMenu(anchor: View) {
         val m = PopupMenu(this, anchor)
         val signed = Session.valid(this)
         val signin = m.menu.add(if (signed) "Moniteur c54x.org" else "Se connecter à c54x.org")
         val signout = if (signed) m.menu.add("Se déconnecter (${Session.email(this)})") else null
-        val home = m.menu.add("c54x.org — Accueil")
-        val wiki = m.menu.add("Wiki")
-        val git = m.menu.add("Git")
-        val faq = m.menu.add("FAQ")
+        val pages = LinkedHashMap<android.view.MenuItem, String>()
+        for ((t, u) in SITE_PAGES) pages[m.menu.add(t)] = u
         val about = m.menu.add("À propos")
         m.setOnMenuItemClickListener { item ->
             when (item) {
                 signin -> if (signed) show("monitor") else signIn()
                 signout -> signOut()
-                home -> openUrl("https://c54x.org/")
-                wiki -> openUrl("https://c54x.org/wiki/")
-                git -> openUrl("https://c54x.org/git/")
-                faq -> openUrl("https://c54x.org/faq/")
                 about -> aboutDialog()
+                else -> pages[item]?.let { openInApp(it) }
             }
             true
         }
@@ -606,15 +640,16 @@ class MainActivity : Activity() {
     private fun aboutDialog() {
         android.app.AlertDialog.Builder(this)
             .setTitle("Network Monitor")
-            .setMessage("Version 0.13.0\n\n" +
+            .setMessage("Version 0.14.0\n\n" +
                 "Un téléphone du banc osmo-operator : radio vue par Android, " +
-                "trames LAPDm / DTAP / S1AP du tableau de bord, et le nœud lui-même.\n\n" +
+                "trames LAPDm / DTAP / S1AP du tableau de bord, et le nœud lui-même - c54x.org par défaut.\n\n" +
                 "c54x.org · GPL-3.0")
-            .setPositiveButton("c54x.org") { _, _ -> openUrl("https://c54x.org/") }
+            .setPositiveButton("c54x.org") { _, _ -> openInApp("https://c54x.org/") }
             .setNegativeButton("Fermer", null)
             .show()
     }
 
+    /** Outside c54x.org: the phone's browser (or the app that handles the link). */
     private fun openUrl(url: String) {
         try {
             startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -623,8 +658,25 @@ class MainActivity : Activity() {
         }
     }
 
-    // ── c54x.org, the default node: sign-in, monitor, sign-out ─────────────
-    private var monitorFor = ""             // the session the monitor was loaded with
+    // ── c54x.org, the node: sign-in, the site in the app, sign-out ───────────
+    private var monitorFor = ""             // the session (or "visiteur") the monitor was loaded with
+    private var monitorNext: String? = null // a page asked from a menu or a chip, for the next load
+
+    // the console's sections (osmo-web.html, nav button[data-p]: /web/#name) and the pages of the site (c3-nav.js)
+    private val WEB_SECTIONS = listOf("Console" to "etat", "Spectres" to "spectres", "Trames" to "trames",
+        "Journaux" to "journaux", "Machine" to "machine", "Messager" to "sms", "Cœur" to "coeur")
+    private val SITE_PAGES = listOf("c54x.org — Accueil" to "https://c54x.org/", "Wiki" to "https://c54x.org/wiki/",
+        "Git" to "https://c54x.org/git/", "FAQ" to "https://c54x.org/faq/", "Talk" to "https://c54x.org/talk/",
+        "Cours" to "https://c54x.org/cours/", "Telnet" to "https://c54x.org/telnet/", "Vidéos" to "https://c54x.org/videos/",
+        "À propos du projet" to "https://c54x.org/about/")
+
+    private fun ourHost(h: String?) = h != null && (h == "c54x.org" || h.endsWith(".c54x.org"))
+
+    /** A page of c54x.org, in the app's WebView (tab "c54x"). */
+    private fun openInApp(url: String) {
+        monitorNext = url
+        if (tab == "monitor") loadMonitor(false) else show("monitor")
+    }
 
     private fun signIn() { startActivity(Intent(this, LoginActivity::class.java)) }
 
@@ -632,6 +684,8 @@ class MainActivity : Activity() {
         val v = Session.value(this)
         thread { Session.signOutRemote(v) }
         Session.clear(this)
+        C54x.setAdmin(this, false)
+        refreshNode()
         monitor?.let { it.stopLoading(); it.loadUrl("about:blank") }
         monitorFor = ""
         prefs.edit().putBoolean("sans_compte", false).apply()
@@ -642,46 +696,125 @@ class MainActivity : Activity() {
 
     private fun c54xNote() {
         val on = Session.valid(this)
-        findViewById<TextView>(R.id.c54x_state).text = if (on) "Connecté : ${Session.email(this)}\n" +
+        findViewById<TextView>(R.id.c54x_state).text = (if (on) "Connecté : ${Session.email(this)}" +
+            (if (C54x.admin(this)) " (administrateur)" else "") + "\n" +
             "Session valable jusqu'à ${SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(Session.expires(this)))}"
-            else "Non connecté. Google, GitHub ou ton e-mail : le moniteur de c54x.org s'ouvre."
+            else "Visiteur, en lecture seule (spectres, trames, journaux). Google, GitHub ou ton e-mail pour piloter ton mobile.") +
+            "\nNœud de l'appli : $host"
         findViewById<Button>(R.id.btn_c54x_auth).text = if (on) "Se déconnecter" else "Se connecter"
     }
 
-    /** The monitor: the web console of c54x.org (m.c54x.org/web/), the session set as its cookie. */
+    /** The quick entries over the WebView: the console's sections, then the site. */
+    private fun monitorChips() {
+        val box = findViewById<LinearLayout>(R.id.monitor_chips)
+        box.removeAllViews()
+        val admin = C54x.admin(this)
+        val chips = WEB_SECTIONS.filter { it.second != "coeur" || admin }.map { it.first to C54x.WEB + "#" + it.second } +
+            listOf("Accueil" to "https://c54x.org/", "Wiki" to "https://c54x.org/wiki/", "Git" to "https://c54x.org/git/",
+                "FAQ" to "https://c54x.org/faq/", "Talk" to "https://c54x.org/talk/", "Cours" to "https://c54x.org/cours/",
+                "Telnet" to "https://c54x.org/telnet/", "À propos" to "https://c54x.org/about/")
+        for ((t, u) in chips) {
+            val b = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+                text = t; isAllCaps = false; textSize = 13f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
+                setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
+                setTextColor(if (dark) Color.WHITE else Color.rgb(0x5a, 0x2a, 0x00))
+                background = GradientDrawable().apply {
+                    cornerRadius = dp(16f).toFloat(); setColor(Color.argb(if (dark) 70 else 50, 255, 122, 0))
+                    setStroke(dp(1f), Color.rgb(255, 122, 0))
+                }
+                setOnClickListener { openInApp(u) }
+            }
+            box.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6f) })
+        }
+    }
+
+    /** The WebView of c54x.org: every page of the site stays in it; other sites go to the browser. */
     @SuppressLint("SetJavaScriptEnabled")
-    private fun loadMonitor(force: Boolean) {
-        val v = Session.value(this)
-        vis(R.id.monitor_out, v == null)
-        vis(R.id.monitor_box, v != null)
-        findViewById<TextView>(R.id.monitor_who).text = if (v != null) Session.email(this) else "non connecté"
-        if (v == null) return
-        val w = monitor ?: WebView(this).also { wv ->
-            wv.settings.javaScriptEnabled = true            // the console is a web app (and Anubis asks for JS)
-            wv.settings.domStorageEnabled = true
-            wv.setBackgroundColor(Color.TRANSPARENT)
-            wv.webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
-                    val u = req.url
-                    val ours = u.scheme == "https" && (u.host == "c54x.org" || u.host == "m.c54x.org")
-                    val path = u.path ?: ""
-                    return when {
-                        ours && path.startsWith("/web/_auth/signout") -> { signOut(); true }
-                        // the door again: the session is over (12 h). Google refuses a WebView: the app's own door
-                        ours && path.startsWith("/web/_auth") -> { Session.clear(this@MainActivity); monitorFor = ""; signIn(); true }
-                        ours && (path.startsWith("/web") || path.startsWith("/.within.website/")) -> false
-                        else -> { openUrl(u.toString()); true }
-                    }
+    private fun monitorView(): WebView = monitor ?: WebView(this).also { wv ->
+        wv.settings.javaScriptEnabled = true            // the console is a web app, and Anubis (/git/) asks for JS
+        wv.settings.domStorageEnabled = true            // the site's theme, the console's choices
+        wv.settings.databaseEnabled = true
+        wv.settings.loadWithOverviewMode = true
+        wv.settings.useWideViewPort = true
+        wv.settings.builtInZoomControls = true
+        wv.settings.displayZoomControls = false
+        wv.settings.mediaPlaybackRequiresUserGesture = false   // the talk's videos, the console's sound
+        CookieManager.getInstance().setAcceptCookie(true)
+        CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
+        wv.setBackgroundColor(Color.TRANSPARENT)
+        wv.webChromeClient = WebChromeClient()          // alert() / confirm() of the console (« Arreter le banc ? »)
+        wv.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, req: WebResourceRequest): Boolean {
+                val u = req.url
+                val path = u.path ?: ""
+                return when {
+                    u.scheme == "c54x" -> { startActivity(Intent(this@MainActivity, LoginActivity::class.java).setData(u)); true }
+                    u.scheme == "intent" -> { intentLink(u.toString()); true }
+                    u.scheme == "mailto" || u.scheme == "tel" || u.scheme == "sms" -> { openUrl(u.toString()); true }
+                    !(u.scheme == "https" || u.scheme == "http") || !ourHost(u.host) -> { openUrl(u.toString()); true }
+                    path.startsWith("/web/_auth/signout") -> { signOut(); true }
+                    path.startsWith("/web/_auth/visiteur") || path.startsWith("/web/_auth/gitea") -> false
+                    // Google refuses a WebView, and the app keeps the session itself: its own door
+                    path.startsWith("/web/_auth/google") || path.startsWith("/web/_auth/github") ||
+                        path.startsWith("/web/_auth/app") || path.startsWith("/app/login") -> { signIn(); true }
+                    path.startsWith("/web/_auth") && !Session.valid(this@MainActivity) -> { signIn(); true }
+                    else -> false                       // c54x.org, m.c54x.org: in the app
                 }
             }
-            findViewById<android.widget.FrameLayout>(R.id.monitor_box).addView(wv,
-                android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-            monitor = wv
         }
-        if (force || monitorFor != v) {
+        // an APK, a PDF, a recorded slice of the console: the phone's download manager (with the site's cookies)
+        wv.setDownloadListener { url, ua, cd, mime, _ ->
+            try {
+                val name = android.webkit.URLUtil.guessFileName(url, cd, mime)
+                val r = android.app.DownloadManager.Request(Uri.parse(url))
+                    .setMimeType(mime).setTitle(name).setDescription("c54x.org")
+                    .addRequestHeader("User-Agent", ua)
+                    .setNotificationVisibility(android.app.DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+                    .setDestinationInExternalPublicDir(android.os.Environment.DIRECTORY_DOWNLOADS, name)
+                CookieManager.getInstance().getCookie(url)?.let { r.addRequestHeader("Cookie", it) }
+                (getSystemService(DOWNLOAD_SERVICE) as android.app.DownloadManager).enqueue(r)
+                android.widget.Toast.makeText(this, "Téléchargement : $name", android.widget.Toast.LENGTH_SHORT).show()
+            } catch (e: Exception) { openUrl(url) }
+        }
+        findViewById<android.widget.FrameLayout>(R.id.monitor_box).addView(wv,
+            android.widget.FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        monitor = wv
+    }
+
+    /** intent://...#Intent;scheme=...;S.browser_fallback_url=...;end (the /app/login page of the site). */
+    private fun intentLink(link: String) {
+        try {
+            val i = Intent.parseUri(link, Intent.URI_INTENT_SCHEME)
+            if (i.`package` == packageName || i.scheme == "c54x") {
+                startActivity(Intent(this, LoginActivity::class.java).setData(i.data)); return
+            }
+            i.addCategory(Intent.CATEGORY_BROWSABLE); i.component = null; i.selector = null
+            try { startActivity(i) }
+            catch (e: Exception) { i.getStringExtra("browser_fallback_url")?.let { openInApp(it) } }
+        } catch (e: Exception) { }
+    }
+
+    /** The tab "c54x": the console (m.c54x.org/web/), or the page asked, with the session as its cookie;
+     *  without a session, the console as a visitor, read only. */
+    private fun loadMonitor(force: Boolean) {
+        val v = Session.value(this)
+        vis(R.id.monitor_out, false)
+        vis(R.id.monitor_login, v == null)
+        findViewById<TextView>(R.id.monitor_who).text = if (v != null) Session.email(this) + (if (C54x.admin(this)) " · admin" else "")
+            else "visiteur · lecture seule"
+        monitorChips()
+        val w = monitorView()
+        val key = v ?: "visiteur"
+        val next = monitorNext
+        monitorNext = null
+        if (next != null || force || monitorFor != key || w.url == null || w.url == "about:blank") {
             Session.applyCookie(this)
-            monitorFor = v
-            if (force && w.url?.startsWith(Session.MONITOR.removeSuffix("web/")) == true) w.reload() else w.loadUrl(Session.MONITOR)
+            monitorFor = key
+            when {
+                next != null -> w.loadUrl(next)
+                force && w.url?.let { Uri.parse(it).host }.let { ourHost(it) } -> w.reload()
+                else -> w.loadUrl(Session.MONITOR)
+            }
         }
     }
 
@@ -772,7 +905,8 @@ class MainActivity : Activity() {
         vis(R.id.panel_banc, p == "banc")
         bancAt = 0
         nodeTitle.text = "${NODE_TITLES[p]}\n${pages.indices.joinToString(" ") { if (it == nodePage) "●" else "○" }}"
-        if (host.isEmpty()) spectrum.fail("pas de nœud : son adresse dans Compte")
+        if ((p == "bts" || p == "ms") && onC54x) spectrum.fail("c54x.org : lecture du spectre…")
+        psdAt = 0
         etatAt = 0
     }
 
@@ -781,17 +915,20 @@ class MainActivity : Activity() {
         showNode()
     }
 
-    /** The frames follow the node: one source, restarted when the address changes. */
+    /** The frames follow the node: one source, restarted when the address changes. c54x.org: the
+     *  console's event stream (api/evenements); a LAN node: its dashboard's WebSocket (port 8080). */
     private fun ensureFrames() {
         val h = host
         if (h == framesHost && frameSource != null) return
         frameSource?.stop(); frameSource = null; framesHost = h
-        if (h.isEmpty()) { framesNote = "pas de nœud : son adresse dans Compte"; framesNote(); return }
-        frameSource = FrameSource("ws://$h:8080/", { f ->
+        val onFrame = { f: Frame ->
             if (framesPaused) { framesPending.add(f); if (framesPending.size > 2000) framesPending.removeAt(0) } else frames.add(f)
             if (framesNote.endsWith("capture demandée")) framesNote = framesNote.removeSuffix("demandée") + "active"
             framesNote()
-        }, { t, _ -> framesNote = t; framesNote() })
+        }
+        val onStatus = { t: String, _: Boolean -> framesNote = t; framesNote() }
+        frameSource = if (onC54x) SseFrameSource(C54x.API + "evenements", { C54x.cookie(this) }, onFrame, onStatus)
+            else FrameSource("ws://$h:8080/", onFrame, onStatus)
     }
 
     private fun framesNote() {
@@ -819,9 +956,10 @@ class MainActivity : Activity() {
             cellsAt = now
             refreshCells()
         }
-        if (tab != "node" || host.isEmpty()) return
+        if (tab != "node") return
         val h = host
         val page = nodePages[nodePage.coerceIn(0, nodePages.size - 1)]
+        if (onC54x) return tickC54x(page, now)
         if ((page == "bts" || page == "ms") && !psdBusy) {
             psdBusy = true
             bg({ http("http://$h:8081/psd?src=$page", null, 3000) }) { d, err ->
@@ -850,15 +988,168 @@ class MainActivity : Activity() {
         }
     }
 
+    // ── c54x.org as the node (C54x.kt): the same panes, from the web console's API ──
+    private fun tickC54x(page: String, now: Long) {
+        if ((page == "bts" || page == "ms") && !psdBusy && now - psdAt > 1000) {
+            psdBusy = true; psdAt = now
+            val src = if (page == "bts") "dl" else "ul"
+            bgReply({ C54x.call(this, "spectres", null, 6000) }) { r, err ->
+                psdBusy = false
+                if (tab != "node" || nodePages.getOrNull(nodePage) != page) return@bgReply
+                val d = r?.json?.optJSONObject("psd")?.optJSONObject(src)
+                val p = d?.optJSONArray("psd")
+                when {
+                    r == null -> spectrum.fail("c54x.org injoignable ($err)")
+                    r.signIn -> { spectrum.fail("c54x.org demande la connexion pour lire les spectres."); askSignIn() }
+                    !r.ok -> spectrum.fail(r.why())
+                    d == null -> spectrum.fail(r.json?.optString("erreur")?.takeIf { it.isNotEmpty() } ?: "réponse illisible de c54x.org")
+                    p == null || p.length() == 0 -> spectrum.fail("${d.optString("label")} : ${d.optString("error").ifEmpty { "pas de spectre" }}")
+                    else -> {
+                        val f = d.optJSONArray("freqs")
+                        spectrum.push(
+                            DoubleArray(p.length()) { p.optDouble(it, -120.0) },
+                            f?.optDouble(0, -500.0) ?: -500.0,
+                            f?.optDouble(f.length() - 1, 500.0) ?: 500.0,
+                            "${if (src == "dl") "BTS" else "MS"} · ARFCN ${d.opt("arfcn") ?: "?"} · %.1f MHz".format(Locale.ROOT, d.optDouble("mhz", 0.0))
+                        )
+                    }
+                }
+            }
+        }
+        if ((page == "services" || page == "console") && now - etatAt > 5000) {
+            etatAt = now
+            bgReply({ C54x.call(this, "etat") }) { r, err -> showEtatC54x(r, err) }
+        }
+        if (page == "banc" && now - bancAt > 4000) {
+            bancAt = now
+            bancC54x()
+        }
+    }
+
+    /** The sign-in, once per screen, when c54x.org asks for it. */
+    private fun askSignIn() {
+        if (signInAsked || Session.valid(this)) return
+        signInAsked = true
+        signIn()
+    }
+
+    /** A call to c54x.org off the main thread; the reply (or why there is none) on it. */
+    private fun bgReply(work: () -> C54x.Reply, done: (C54x.Reply?, String?) -> Unit) {
+        thread {
+            val r: Pair<C54x.Reply?, String?> = try { Pair(work(), null) } catch (e: Exception) { Pair(null, e.message ?: e.javaClass.simpleName) }
+            runOnUiThread { if (!isDestroyed) done(r.first, r.second) }
+        }
+    }
+
+    private fun showEtatC54x(r: C54x.Reply?, err: String?) {
+        val d = r?.json
+        if (r == null || !r.ok || d == null) {
+            services.text = "c54x.org : ${r?.why() ?: "injoignable ($err)"}"
+            findViewById<View>(R.id.btn_vty).isEnabled = false
+            return
+        }
+        val sb = StringBuilder("c54x.org — la chaîne du banc\n\n")
+        val et = d.optJSONArray("etapes") ?: JSONArray()
+        for (i in 0 until et.length()) {
+            val e = et.getJSONObject(i)
+            val pid = e.opt("pid")
+            sb.append("${if (pid != null && pid != JSONObject.NULL) "●" else "○"} ${e.optString("nom")}\n")
+        }
+        val co = d.optJSONArray("coeur") ?: JSONArray()
+        sb.append("\nCœur de réseau (${co.length()})\n")
+        for (i in 0 until co.length()) {
+            val c = co.getJSONObject(i)
+            sb.append("${if (c.optBoolean("vivant")) "●" else "○"} %-5s %s\n".format(c.optString("nom"), c.optString("proc")))
+        }
+        val b = d.optJSONObject("banc")
+        if (b != null) sb.append("\nBanc : ${if (b.optBoolean("en_cours")) "commande en cours" else "au repos"} (${b.optString("quoi")})\n")
+        if (d.optBoolean("visiteur")) sb.append("\n" + (if (d.optBoolean("anonyme")) "Visiteur : lecture seule."
+            else "Console VTY : commandes « show … » ; le cœur de réseau est réservé à l'administrateur."))
+        services.text = sb.toString()
+        findViewById<View>(R.id.btn_vty).isEnabled = true
+        // the VTYs of the core network, as the console's own terminal lists them
+        val v = JSONArray()
+        for (i in 0 until co.length()) {
+            val c = co.getJSONObject(i)
+            if (c.optInt("vty") > 0) v.put(JSONObject().put("nom", c.optString("nom")).put("hote", Session.NODE).put("port", c.optInt("vty")))
+        }
+        if (d.optInt("mobile_vty") > 0) v.put(JSONObject().put("nom", "mobile").put("hote", Session.NODE).put("port", d.optInt("mobile_vty")))
+        if (v.toString() != vty.toString()) {
+            vty = v
+            vtySel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+                (0 until v.length()).map { val o = v.getJSONObject(it); "${o.optString("nom")}  (VTY ${o.optInt("port")})" })
+        }
+    }
+
+    /** The pane "Banc" on c54x.org: the chain, the core, the last command, and one of the console's logs. */
+    private fun bancC54x() {
+        val st = findViewById<TextView>(R.id.banc_state)
+        bgReply({ C54x.call(this, "etat") }) { r, err ->
+            val d = r?.json
+            if (r == null || !r.ok || d == null) { st.text = "c54x.org : ${r?.why() ?: "injoignable ($err)"}"; return@bgReply }
+            val b = d.optJSONObject("banc") ?: JSONObject()
+            val en = b.optBoolean("en_cours")
+            val et = d.optJSONArray("etapes") ?: JSONArray()
+            val vivants = (0 until et.length()).count { val p = et.getJSONObject(it).opt("pid"); p != null && p != JSONObject.NULL }
+            st.text = "Le banc (c54x.org) : " + (if (en) "commande en cours (${b.optString("quoi")})"
+                else if (vivants > 0) "en marche ($vivants/${et.length()} étapes)" else "arrêté") +
+                (if (C54x.admin(this)) "" else "\nDémarrer / arrêter : l'administrateur seulement.")
+            val admin = C54x.admin(this)
+            findViewById<View>(R.id.btn_banc_start).isEnabled = admin && !en
+            findViewById<View>(R.id.btn_banc_stop).isEnabled = admin && !en
+            val sb = StringBuilder("Chaîne\n")
+            for (i in 0 until et.length()) {
+                val e = et.getJSONObject(i); val p = e.opt("pid")
+                sb.append("${if (p != null && p != JSONObject.NULL) "●" else "○"} ${e.optString("nom")}\n")
+            }
+            sb.append("\nCœur de réseau\n")
+            val co = d.optJSONArray("coeur") ?: JSONArray()
+            for (i in 0 until co.length()) {
+                val c = co.getJSONObject(i)
+                sb.append("${if (c.optBoolean("vivant")) "●" else "○"} %-5s %s\n".format(c.optString("nom"), c.optString("proc")))
+            }
+            val out = b.optString("sortie").trim().lines().takeLast(12).joinToString("\n")
+            if (out.isNotEmpty()) sb.append("\nDernière commande du banc\n").append(out)
+            findViewById<TextView>(R.id.banc_text).text = sb.toString()
+        }
+        val sel = findViewById<Spinner>(R.id.banc_log_sel)
+        if (bancLogs.length() == 0) {
+            bgReply({ C54x.call(this, "journaux") }) { r, _ ->
+                val a = r?.array ?: return@bgReply
+                bancLogs = a
+                sel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item,
+                    (0 until a.length()).map { val o = a.getJSONObject(it); "${o.optString("nom")}  · ${o.optString("groupe")}" })
+                bancAt = 0
+            }
+            return
+        }
+        val o = bancLogs.optJSONObject(sel.selectedItemPosition.coerceIn(0, bancLogs.length() - 1)) ?: return
+        bgReply({ C54x.call(this, "journal?i=" + Uri.encode(o.opt("i").toString())) }) { r, _ ->
+            val d = r?.json ?: return@bgReply
+            val txt = d.optString("texte").ifEmpty { d.optString("erreur").ifEmpty { o.optString("absent").ifEmpty { "(journal vide)" } } }
+                .replace(Regex("\u001b\\[[0-9;?]*[A-Za-z]"), "").trim().lines().takeLast(80).joinToString("\n")
+            val v = findViewById<TextView>(R.id.banc_log)
+            if (v.text.toString() != txt) v.text = txt
+        }
+    }
+
     // ── The node ─────────────────────────────────────────────────────────────
+    /** The administrator's choice: a LAN / WireGuard node, or c54x.org (empty, or « c54x.org »). */
     private fun setNode(typed: String) {
-        val h = typed.trim().replace(Regex("^[a-z]+://"), "").substringBefore('/').substringBefore(':')
+        var h = typed.trim().replace(Regex("^[a-z]+://"), "").substringBefore('/').substringBefore(':')
+        if (h.isEmpty() || h == Session.NODE || h.endsWith("." + Session.NODE)) h = Session.NODE
+        if (h != Session.NODE && !C54x.admin(this)) {
+            android.widget.Toast.makeText(this, "Un autre nœud que c54x.org : administrateur seulement", android.widget.Toast.LENGTH_LONG).show()
+            h = Session.NODE
+        }
         prefs.edit().putString("node", h).apply()
-        node.setText(h)
+        bancLogs = JSONArray()
+        refreshNode()
         etatAt = 0
         services.text = ""
-        if (h.isNotEmpty()) trunk(null) else trunkState.text = "Sortie vers l'extérieur : —"
+        trunk(null)
         if (tab == "radio") ensureFrames()
+        if (tab == "node") showNode()
     }
 
     private fun showEtat(d: JSONObject?, err: String?) {
@@ -891,11 +1182,23 @@ class MainActivity : Activity() {
     private fun runVty() {
         val cmd = vtyCmd.text.toString().trim()
         val i = vtySel.selectedItemPosition
-        if (cmd.isEmpty() || host.isEmpty() || i < 0 || i >= vty.length()) {
-            vtyOut.text = "Il faut un nœud, un démon VTY (liste au-dessus) et une commande.\n${vtyOut.text}"
+        if (cmd.isEmpty() || i < 0 || i >= vty.length()) {
+            vtyOut.text = "Il faut un démon VTY (liste au-dessus) et une commande.\n${vtyOut.text}"
             return
         }
         val o = vty.getJSONObject(i)
+        if (onC54x) {                           // c54x.org: POST api/vty {port, cmd} (« show … » for a non-administrator)
+            vtyCmd.setText("")
+            val body = JSONObject().put("port", o.optInt("port")).put("cmd", cmd)
+            bgReply({ C54x.call(this, "vty", body, 15000) }) { r, err ->
+                val d = r?.json
+                val out = d?.optString("texte")?.takeIf { it.isNotEmpty() }?.let { "> $cmd\n$it" }
+                    ?: "> $cmd\n${r?.why() ?: "c54x.org injoignable ($err)"}"
+                if (r?.signIn == true) askSignIn()
+                vtyOut.text = "$out\n\n${vtyOut.text}"
+            }
+            return
+        }
         val body = JSONObject().put("hote", o.optString("hote")).put("port", o.optInt("port"))
             .put("lignes", JSONArray().put(cmd))
         val h = host
@@ -911,8 +1214,8 @@ class MainActivity : Activity() {
      *  before the rename still calls the SIP trunk by an operator's name: asked
      *  again with that name when it refuses, and read back as "sip". */
     private fun trunk(choice: String?) {
-        if (host.isEmpty()) {
-            trunkState.text = "Sortie vers l'extérieur : pas de nœud"
+        if (onC54x) {
+            trunkState.text = "Sortie vers l'extérieur : celle de c54x.org (pas de réglage depuis l'appli)"
             return
         }
         val h = host
@@ -937,7 +1240,7 @@ class MainActivity : Activity() {
     // associated (user + mdp = its SIP account, as for the proxy).
     private fun banc() {
         val st = findViewById<TextView>(R.id.banc_state)
-        if (!enrolled || host.isEmpty()) {
+        if (!enrolled) {
             st.text = "Associez d'abord ce téléphone au nœud (onglet Tél. : invitation ou QR code)."
             findViewById<TextView>(R.id.banc_text).text = ""
             return
@@ -991,12 +1294,29 @@ class MainActivity : Activity() {
     }
 
     private fun bancAction(action: String) {
-        if (!enrolled || host.isEmpty()) return
-        val h = host
         val st = findViewById<TextView>(R.id.banc_state)
+        if (onC54x) {                           // c54x.org: POST api/banc {action}, the administrator only
+            if (action == "arreter") {
+                android.app.AlertDialog.Builder(this).setMessage("Arrêter le banc de c54x.org (osmo-all stop) ?")
+                    .setPositiveButton("Arrêter") { _, _ -> bancC54xAction(action) }.setNegativeButton("Annuler", null).show()
+            } else bancC54xAction(action)
+            return
+        }
+        if (!enrolled) return
+        val h = host
         st.text = "Le banc : …"
         bg({ http("http://$h:8088/banc/action", Proxy.who(this).put("action", action), 10000) }) { d, err ->
             if (d == null || !d.optBoolean("ok")) st.text = "Refusé : ${why(d, err)}"
+            bancAt = 0
+        }
+    }
+
+    private fun bancC54xAction(action: String) {
+        val st = findViewById<TextView>(R.id.banc_state)
+        st.text = "Le banc : …"
+        bgReply({ C54x.call(this, "banc", JSONObject().put("action", action), 15000) }) { r, err ->
+            val e = r?.json?.optString("erreur")?.takeIf { it.isNotEmpty() && it != "null" }
+            if (r == null || !r.ok || e != null) st.text = "Refusé : ${e ?: r?.why() ?: err}"
             bancAt = 0
         }
     }
@@ -1094,7 +1414,7 @@ class MainActivity : Activity() {
                 "Étape 3 : acceptez aussi la redirection des appels, pour que le clavier natif confie les numéros du banc à « Banc »."
             else -> "Compte : ${prefs.getString("msisdn", "")} sur ${host}. Les étapes 3 à 6 sont à choisir selon l'usage ; touchez Terminer quand c'est bon."
         }
-        if (enrolled && host.isNotEmpty()) bg({ Proxy.call(this, "/proxy/bluetooth", null) ?: JSONObject() }) { d, _ ->
+        if (enrolled && !onC54x) bg({ Proxy.call(this, "/proxy/bluetooth", null) ?: JSONObject() }) { d, _ ->
             mark(R.id.q_bt, d?.optJSONObject("ligne")?.optBoolean("connecte") == true)
         }
     }
@@ -1133,8 +1453,13 @@ class MainActivity : Activity() {
         val pseudo = user.text.toString().trim()
         val code = secret.text.toString().trim()
         val h = host
-        if (h.isEmpty() || pseudo.isEmpty() || code.isEmpty()) {
-            status.text = "Il faut l'adresse du nœud (Compte), un pseudo et l'invitation - ou scannez le QR code"
+        if (onC54x) {
+            status.text = "L'invitation SIP vient d'un nœud local (administrateur). Sur c54x.org, ton mobile et ton numéro " +
+                "sont dans la console : onglet c54x, Console."
+            return
+        }
+        if (pseudo.isEmpty() || code.isEmpty()) {
+            status.text = "Il faut un pseudo et l'invitation - ou scannez le QR code"
             return
         }
         status.text = "Inscription…"
@@ -1160,7 +1485,11 @@ class MainActivity : Activity() {
 
     private fun direct() {
         val u = user.text.toString().trim()
-        if (host.isEmpty() || u.isEmpty()) {
+        if (onC54x) {
+            status.text = "Compte SIP direct : sur un nœud local (administrateur) seulement."
+            return
+        }
+        if (u.isEmpty()) {
             status.text = "Il faut l'adresse du nœud (Compte) et l'identifiant SIP"
             return
         }
@@ -1207,7 +1536,7 @@ class MainActivity : Activity() {
         core.calls.forEach { it.terminate() }
         core.clearAccounts()
         core.clearAllAuthInfo()
-        val keepNode = host
+        val keepNode = prefs.getString("node", "") ?: ""
         val keepMode = mode
         val keepTheme = prefs.getInt("theme", 0)
         if (Proxy.enabled(this)) proxy(false)                    // no account, no proxy
@@ -1384,13 +1713,13 @@ class MainActivity : Activity() {
     }
 
     private fun btNote() {
-        if (host.isEmpty()) return
+        if (onC54x) { findViewById<TextView>(R.id.bt_state).text = "Ligne Bluetooth : sur un nœud local seulement (pas sur c54x.org)."; return }
         bg({ Proxy.call(this, "/proxy/bluetooth", null) ?: JSONObject() }) { d, _ -> btShow(d) }
     }
 
     @SuppressLint("MissingPermission")
     private fun btPair() {
-        if (!enrolled || host.isEmpty()) return btShow(JSONObject().put("ok", true).put("message", "Il faut d'abord un compte sur un nœud (onglet Tél.)."))
+        if (!enrolled || onC54x) return btShow(JSONObject().put("ok", true).put("message", "Il faut d'abord un compte sur un nœud (onglet Tél.)."))
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 4)
             return
@@ -1441,7 +1770,7 @@ class MainActivity : Activity() {
                 else "Messages RCS (« chat » de Google Messages) : NON relayés. Ce ne sont pas des SMS ; " +
                     "touchez le bouton ci-dessus et autorisez Network Monitor pour les relayer.")
             else "Proxy inactif.")
-        if (!on || host.isEmpty()) return
+        if (!on || onC54x) return
         bg({ Proxy.call(this, "/proxy", null) ?: JSONObject() }) { d, _ ->
             if (d != null && d.has("actif") && Proxy.enabled(this))
                 st.text = "${st.text}\nNœud : ${if (d.optBoolean("actif")) "proxy vu (compte ${d.optString("user")})" else "pas encore vu"} · ${d.optInt("attente")} SMS en attente"
@@ -1454,7 +1783,7 @@ class MainActivity : Activity() {
 
     private fun proxy(on: Boolean) {
         if (on) {
-            if (!enrolled || host.isEmpty()) return proxyNote("Il faut d'abord un compte sur un nœud (onglet Tél.).")
+            if (!enrolled || onC54x) return proxyNote("Il faut d'abord un compte sur un nœud local (administrateur) : c54x.org n'a pas de proxy SIM.")
             val missing = PROXY_PERMS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             if (missing.isNotEmpty()) {
                 requestPermissions(missing.toTypedArray(), 2)

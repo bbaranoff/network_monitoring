@@ -164,11 +164,14 @@ class Frame(val d: JSONObject) {
 }
 
 /** The WebSocket to the dashboard: one source at a time, restarted on loss. */
+/** A source of frames: the dashboard of a LAN node (WebSocket) or c54x.org (Server-Sent Events). */
+interface FrameFeed { fun stop() }
+
 class FrameSource(
     private val url: String,
     private val onFrame: (Frame) -> Unit,
     private val onStatus: (String, Boolean) -> Unit
-) {
+) : FrameFeed {
     private val ui = Handler(Looper.getMainLooper())
     private val client = OkHttpClient.Builder().connectTimeout(8, TimeUnit.SECONDS)
         .readTimeout(0, TimeUnit.MILLISECONDS).build()
@@ -239,10 +242,73 @@ class FrameSource(
         if (!stopped) ui.postDelayed({ if (ws == null) connect() }, 5000)
     }
 
-    fun stop() {
+    override fun stop() {
         stopped = true
         ws?.close(1000, null)
         ws = null
+        client.dispatcher.executorService.shutdown()
+    }
+}
+
+/** The frames of c54x.org: the web console's event stream (GET /web/api/evenements, text/event-stream), the
+ *  same packets as the dashboard's WebSocket. The capture runs on the bench for every reader: nothing to ask.
+ *  The server sends « : vivant » every 15 s: 40 s without a byte is a dead link, taken again. */
+class SseFrameSource(
+    private val url: String,
+    private val cookie: () -> String,
+    private val onFrame: (Frame) -> Unit,
+    private val onStatus: (String, Boolean) -> Unit
+) : FrameFeed {
+    private val ui = Handler(Looper.getMainLooper())
+    private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
+        .readTimeout(40, TimeUnit.SECONDS).followRedirects(false).build()
+    @Volatile private var stopped = false
+    @Volatile private var call: okhttp3.Call? = null
+
+    init { Thread { loop() }.apply { isDaemon = true; start() } }
+
+    private fun status(t: String, ok: Boolean) = ui.post { if (!stopped) onStatus(t, ok) }
+
+    private fun loop() {
+        while (!stopped) {
+            try {
+                status("connexion à c54x.org…", false)
+                val req = Request.Builder().url(url).header("Cookie", cookie()).header("Accept", "text/event-stream")
+                    .header("User-Agent", C54x.UA).build()
+                val c = client.newCall(req); call = c
+                c.execute().use { r ->
+                    if (r.code != 200) {
+                        status(if (r.code == 401 || r.code in 300..399) "c54x.org demande la connexion (trames)"
+                            else "c54x.org refuse les trames (HTTP ${r.code})", false)
+                        return@use
+                    }
+                    status("c54x.org : trames du banc en direct", true)
+                    val src = r.body?.source() ?: return@use
+                    val data = StringBuilder()
+                    while (!stopped) {
+                        val line = src.readUtf8Line() ?: break
+                        if (line.isEmpty()) { if (data.isNotEmpty()) dispatch(data.toString()); data.setLength(0) }
+                        else if (line.startsWith("data:")) data.append(line.substring(5).trimStart())
+                    }
+                }
+            } catch (e: Exception) {
+                if (!stopped) status("c54x.org : lien perdu (${e.message ?: e.javaClass.simpleName}), on se rebranche…", false)
+            }
+            if (!stopped) try { Thread.sleep(4000) } catch (e: InterruptedException) { }
+        }
+    }
+
+    private fun dispatch(text: String) {
+        val m = try { JSONObject(text) } catch (e: Exception) { return }
+        if (m.optString("type") == "packet") {
+            val f = Frame(m.optJSONObject("data") ?: JSONObject())
+            ui.post { if (!stopped) onFrame(f) }
+        }
+    }
+
+    override fun stop() {
+        stopped = true
+        try { call?.cancel() } catch (e: Exception) { }
         client.dispatcher.executorService.shutdown()
     }
 }

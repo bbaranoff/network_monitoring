@@ -34,7 +34,7 @@ object Session {
     const val AUTH = "$SITE/web/_auth/"
     const val MONITOR = "https://m.c54x.org/web/"
     private const val KEY = "c54x_session"
-    private const val UA = "NetworkMonitor-Android/0.13.0"
+    private const val UA = C54x.UA
 
     private fun prefs(c: Context) = c.getSharedPreferences("session", Context.MODE_PRIVATE)
 
@@ -93,6 +93,7 @@ object Session {
         cm.setAcceptCookie(true)
         val age = ((expires(c) - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
         cm.setCookie(SITE, "g_s2=$v; Domain=c54x.org; Path=/web; Max-Age=$age; Secure; HttpOnly")
+        cm.setCookie("https://m.c54x.org", "g_s2=$v; Domain=c54x.org; Path=/web; Max-Age=$age; Secure; HttpOnly")
         cm.flush()
     }
 
