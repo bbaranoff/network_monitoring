@@ -29,8 +29,18 @@
 // as an enrolled one (sip_user...), its password sealed by the Keystore, and registered at once; signing out of
 // c54x.org forgets it. A 404 (no telephone on c54x.org yet) changes nothing. Never over a LAN node's account.
 //
-// MODES: Basique (phone, messages, account) / Medium (+ radio: cell, frames,
-// journal; node: spectra, services) / Expert (+ VTY console, trunk choice).
+// v0.20 - ONE INTERFACE, each feature in one place (no tab, menu or chip repeating another). Five destinations:
+//   Réseau     BTS, MS (spectra), Banc (state, start/stop, chain, core, the logs selector), Console VTY (Expert),
+//              Cellule (the radio seen by Android, « Forcer la 2G »)
+//   Trames     the live frames
+//   Téléphone  Appels (dialer, journal), Messages (SMS), Intégration (permissions, native dialer « Banc », SIM
+//              lending, RCS, Bluetooth line: the former quick start and Proxy tab, with ticks); no SIP account on
+//              c54x.org: a note and the console's « Mon mobile »
+//   Site       ONE WebView for what c54x.org has and the app does not show natively (Mon mobile, Machine,
+//              Messager, Cœur, Telnet, wiki, git, FAQ, talk, cours, vidéos, à propos), chosen in one dropdown
+//   Compte     c54x.org identity, sign-in / sign-out, the admin's LAN node, trunk (Expert), mode, theme, version
+//
+// MODES: Basique (Téléphone, Site, Compte) / Medium (+ Réseau, Trames, Intégration) / Expert (+ VTY console, trunk).
 //
 // v0.4: same pages as the postmarketOS app - Messages (bubbles), Radio in three
 // panes (Cellule, Trames, Journal), Node one pane at a time, light theme by
@@ -75,12 +85,12 @@ import android.view.inputmethod.InputMethodManager
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
+import android.widget.AdapterView
 import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ListView
-import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.Spinner
 import android.widget.TextView
@@ -110,6 +120,8 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
+const val VERSION = "0.20.0"
+
 class MainActivity : Activity() {
     private lateinit var core: Core
     private lateinit var prefs: SharedPreferences
@@ -120,7 +132,6 @@ class MainActivity : Activity() {
     private lateinit var user: EditText
     private lateinit var secret: EditText
     private lateinit var number: EditText
-    private lateinit var journalRadio: TextView
     private lateinit var callCard: View
     private lateinit var callPeer: TextView
     private lateinit var callInfo: TextView
@@ -152,7 +163,7 @@ class MainActivity : Activity() {
     private var tab = "phone"
     private var gated = false               // no session yet: the door (LoginActivity) instead of this screen
     private var monitor: WebView? = null    // the monitor of c54x.org, made when first shown
-    private var radioPage = "cell"          // cell | frames | log
+    private var telPage = "calls"           // calls | msgs | integ (tab Téléphone)
     private var nodePage = 0                // index in nodePages
     private var frameSource: FrameFeed? = null
     private var framesHost = ""
@@ -178,10 +189,11 @@ class MainActivity : Activity() {
     private var bancLogs = JSONArray()             // c54x.org: the logs api/journaux offers (pane "Banc")
     private val mode get() = prefs.getInt("mode", 1)
     private val enrolled get() = prefs.contains("sip_user")
-    private val nodePages get() = if (mode == 2) listOf("bts", "ms", "services", "console", "banc") else listOf("bts", "ms", "services", "banc")
+    private val nodePages get() = if (mode == 2) listOf("bts", "ms", "banc", "console", "cell") else listOf("bts", "ms", "banc", "cell")
     private val NODE_TITLES = mapOf("bts" to "Spectre BTS (descendant) : ce que la BTS émet",
         "ms" to "Spectre MS (montant) : ce que les téléphones émettent",
-        "services" to "Services", "console" to "Console VTY", "banc" to "Banc")
+        "banc" to "Le banc : chaîne, cœur de réseau, journaux", "console" to "Console VTY",
+        "cell" to "Cellule : la radio vue par ce téléphone")
     // the logs the pane "Banc" can show: the chain, then the core daemons
     private val BANC_LOGS = listOf("mobile", "pont", "dsp", "qemu", "osmocon", "BTS", "BSC", "MSC", "HLR")
     private var bancAt = 0L
@@ -216,7 +228,7 @@ class MainActivity : Activity() {
                     btnAnswer.isEnabled = true
                     btnHangup.isEnabled = true
                     showCall(peer, "Appel entrant")
-                    show("phone")
+                    telPage = "calls"; show("phone")
                 }
                 Call.State.OutgoingProgress -> {
                     log("Appel vers $peer…")
@@ -310,7 +322,6 @@ class MainActivity : Activity() {
         user = findViewById(R.id.user)
         secret = findViewById(R.id.secret)
         number = findViewById(R.id.number)
-        journalRadio = findViewById(R.id.journal_radio)
         callCard = findViewById(R.id.call_card)
         callPeer = findViewById(R.id.call_peer)
         callInfo = findViewById(R.id.call_info)
@@ -339,22 +350,27 @@ class MainActivity : Activity() {
             cornerRadii = floatArrayOf(dp(22f).toFloat(), dp(22f).toFloat(), dp(22f).toFloat(), dp(22f).toFloat(), 0f, 0f, 0f, 0f)
             setColor(barColor)
         }
-        // The overflow menu: the c54x.org door and pages, plus "À propos".
-        findViewById<Button>(R.id.btn_menu).setOnClickListener { v -> siteMenu(v) }
-        // c54x.org, the default node: the monitor tab, its card in Compte, the orange badges
-        val pillBg = { GradientDrawable().apply { cornerRadius = dp(12f).toFloat(); setColor(Color.rgb(255, 122, 0)) } }
-        findViewById<View>(R.id.monitor_badge).background = pillBg()
-        findViewById<View>(R.id.c54x_badge).background = pillBg()
+        // c54x.org, the default node: its card in Compte (sign-in / sign-out, once)
+        findViewById<View>(R.id.c54x_badge).background = GradientDrawable().apply { cornerRadius = dp(12f).toFloat(); setColor(Color.rgb(255, 122, 0)) }
         findViewById<View>(R.id.c54x_card).background = GradientDrawable().apply {
             cornerRadius = dp(20f).toFloat(); setColor(Color.argb(if (dark) 60 else 40, 255, 122, 0))
             setStroke(dp(1.5f), Color.rgb(255, 122, 0))
         }
-        findViewById<Button>(R.id.tab_monitor).setOnClickListener { show("monitor") }
-        findViewById<Button>(R.id.monitor_reload).setOnClickListener { loadMonitor(true) }
-        findViewById<Button>(R.id.monitor_signin).setOnClickListener { signIn() }
-        findViewById<Button>(R.id.monitor_login).setOnClickListener { signIn() }
-        findViewById<Button>(R.id.btn_c54x_monitor).setOnClickListener { show("monitor") }
         findViewById<Button>(R.id.btn_c54x_auth).setOnClickListener { if (Session.valid(this)) signOut() else signIn() }
+        // Site: one dropdown, one reload
+        findViewById<Button>(R.id.site_reload).setOnClickListener { loadMonitor(true) }
+        findViewById<Spinner>(R.id.site_sel).onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+            override fun onItemSelected(p: AdapterView<*>?, v: View?, pos: Int, id: Long) {
+                val u = siteItems.getOrNull(pos)?.second ?: return
+                if (u != siteUrl) { siteUrl = u; openInApp(u) }
+            }
+            override fun onNothingSelected(p: AdapterView<*>?) {}
+        }
+        siteList()
+        findViewById<Button>(R.id.btn_my_mobile).setOnClickListener { openInApp(C54x.WEB + "#etat") }
+        findViewById<TextView>(R.id.about).text = "Network Monitor $VERSION\n" +
+            "Un téléphone du banc osmo-operator : radio vue par Android, trames LAPDm / DTAP / S1AP, " +
+            "et le nœud lui-même - c54x.org par défaut (le projet : onglet Site).\nc54x.org · GPL-3.0"
         btnAnswer = findViewById(R.id.btn_answer)
         btnHangup = findViewById(R.id.btn_hangup)
         node = findViewById(R.id.node)
@@ -382,38 +398,22 @@ class MainActivity : Activity() {
         }
         findViewById<Button>(R.id.btn_spk).setOnClickListener { speaker(!speakerOn); (it as Button).text = if (speakerOn) "Haut-parleur ✓" else "Haut-parleur" }
         findViewById<Button>(R.id.msg_send).setOnClickListener { sendSms() }
-        findViewById<Button>(R.id.msg_wipe).setOnClickListener { wipe() }
-        findViewById<Button>(R.id.btn_wipe).setOnClickListener { wipe() }
+        findViewById<Button>(R.id.tel_wipe).setOnClickListener { wipe() }
         findViewById<Button>(R.id.btn_2g).setOnClickListener { force2g(true) }
         findViewById<Button>(R.id.btn_auto).setOnClickListener { force2g(false) }
-        findViewById<Button>(R.id.sub_cell).setOnClickListener { radioPage = "cell"; show("radio") }
-        findViewById<Button>(R.id.sub_frames).setOnClickListener { radioPage = "frames"; show("radio") }
-        findViewById<Button>(R.id.sub_log).setOnClickListener { radioPage = "log"; show("radio") }
-        findViewById<Button>(R.id.node_prev).setOnClickListener { nodeStep(-1) }
-        findViewById<Button>(R.id.node_next).setOnClickListener { nodeStep(1) }
-        findViewById<Button>(R.id.tab_messages).setOnClickListener { show("messages") }
-        findViewById<Button>(R.id.tab_proxy).setOnClickListener { show("proxy") }
+        listOf("bts" to R.id.sub_bts, "ms" to R.id.sub_ms, "banc" to R.id.sub_banc, "console" to R.id.sub_console, "cell" to R.id.sub_cell)
+            .forEach { (k, id) -> findViewById<Button>(id).setOnClickListener { nodeGo(k) } }
+        listOf("calls" to R.id.sub_calls, "msgs" to R.id.sub_msgs, "integ" to R.id.sub_integ)
+            .forEach { (k, id) -> findViewById<Button>(id).setOnClickListener { telPage = k; show("phone") } }
         findViewById<EditText>(R.id.proxy_dest).setText(prefs.getString("proxy_dest", "100101"))
         findViewById<Button>(R.id.btn_natif_on).setOnClickListener { natif(true) }
         findViewById<Button>(R.id.btn_redirect).setOnClickListener { askRedirection(true) }
         findViewById<Button>(R.id.btn_natif_off).setOnClickListener { natif(false) }
         findViewById<Button>(R.id.btn_natif_comptes).setOnClickListener { openAccounts() }
-        // the quick start: every setting of the first run, in order
-        findViewById<Button>(R.id.btn_quick).setOnClickListener { show("quick") }
-        findViewById<Button>(R.id.q_scan).setOnClickListener { quickFrom = true; scanQr() }
+        // Téléphone > Intégration: the permissions first (the rest has its own buttons below, ticked when done)
         findViewById<Button>(R.id.q_perms).setOnClickListener {
             val missing = ALL_PERMS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
             if (missing.isEmpty()) quickNote() else requestPermissions(missing.toTypedArray(), 6)
-        }
-        findViewById<Button>(R.id.q_natif).setOnClickListener { natif(true); quickNote() }
-        findViewById<Button>(R.id.q_sim).setOnClickListener { proxy(true); ui.postDelayed({ quickNote() }, 2500) }
-        findViewById<Button>(R.id.q_rcs).setOnClickListener {
-            try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (e: Exception) { }
-        }
-        findViewById<Button>(R.id.q_bt).setOnClickListener { btPair(); ui.postDelayed({ quickNote() }, 4000) }
-        findViewById<Button>(R.id.q_done).setOnClickListener {
-            prefs.edit().putBoolean("quick_done", true).apply()
-            show(if (enrolled) "phone" else "radio")
         }
         findViewById<Button>(R.id.btn_bt_pair).setOnClickListener { btPair() }
         findViewById<Button>(R.id.btn_proxy_rcs).setOnClickListener {
@@ -466,9 +466,10 @@ class MainActivity : Activity() {
         listOf(R.id.btn_mode0, R.id.btn_mode1, R.id.btn_mode2).forEachIndexed { i, id ->
             findViewById<Button>(id).setOnClickListener { prefs.edit().putInt("mode", i).apply(); applyMode() }
         }
-        findViewById<Button>(R.id.tab_phone).setOnClickListener { show("phone") }
-        findViewById<Button>(R.id.tab_radio).setOnClickListener { show("radio") }
         findViewById<Button>(R.id.tab_node).setOnClickListener { show("node") }
+        findViewById<Button>(R.id.tab_frames).setOnClickListener { show("frames") }
+        findViewById<Button>(R.id.tab_phone).setOnClickListener { show("phone") }
+        findViewById<Button>(R.id.tab_site).setOnClickListener { show("site") }
         findViewById<Button>(R.id.tab_account).setOnClickListener { show("account") }
         spectrum.onSwipe = { dir -> nodeStep(-dir) }          // swipe left: the next pane
 
@@ -487,10 +488,13 @@ class MainActivity : Activity() {
 
         refreshNode()
         if (enrolled) register()
+        // the first screen: a call of the bench; the phone's settings on a first run with a number; else Réseau
+        tab = when {
+            (Bench.core?.callsNb ?: 0) > 0 -> "phone"
+            enrolled && !prefs.getBoolean("quick_done", false) -> { telPage = "integ"; prefs.edit().putBoolean("quick_done", true).apply(); "phone" }
+            else -> homeTab()
+        }
         applyMode()
-        // signed in to c54x.org: its monitor first; else, first run: the quick start takes the screen
-        show(if (Session.valid(this) && (Bench.core?.callsNb ?: 0) == 0) "monitor"
-            else if (!prefs.getBoolean("quick_done", false)) "quick" else if (mode == 0 || enrolled) "phone" else "radio")
         trunk(null)
         netNote()
         checkAdmin()
@@ -510,9 +514,12 @@ class MainActivity : Activity() {
             if (!onC54x) findViewById<Spinner>(R.id.banc_log_sel).adapter =
                 ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, BANC_LOGS)
             trunk(null)
-            if (tab == "radio") ensureFrames()
+            if (tab == "frames") ensureFrames()
         }
     }
+
+    /** The home destination: Réseau, or Téléphone in Basique mode. */
+    private fun homeTab() = if (mode == 0) "phone" else "node"
 
     /** Who the session is on c54x.org (administrator or not), asked once in a while. */
     private fun checkAdmin() {
@@ -520,7 +527,7 @@ class MainActivity : Activity() {
                 .put("tel", C54x.tel(this) ?: JSONObject.NULL) }) { d, _ ->
             refreshNode()
             if (d?.optBoolean("tel") == true) telReady()
-            if (tab == "monitor") monitorChips()
+            siteList()
         }
     }
 
@@ -537,13 +544,12 @@ class MainActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (intent.getBooleanExtra("moniteur", false)) { monitorFor = ""; signInAsked = false; show("monitor"); checkAdmin() }
+        if (intent.getBooleanExtra("moniteur", false)) { monitorFor = ""; signInAsked = false; show(homeTab()); checkAdmin() }
     }
 
     override fun onResume() {
         super.onResume()
-        if (tab == "proxy") { natifNote(); proxyNote() }    // back from a settings screen
-        if (tab == "quick") quickNote()
+        if (integOn()) { natifNote(); proxyNote(); quickNote() }    // back from a settings screen
         // A call placed for the native keypad while the screen was elsewhere
         // (Bench.dialInApp): it is shown here, with its Hang up button.
         try {
@@ -551,7 +557,7 @@ class MainActivity : Activity() {
             if (c != null && Bench.appCalls.contains(c)) {
                 btnHangup.isEnabled = true
                 showCall(c.remoteAddress.username ?: "", if (c.state == Call.State.StreamsRunning) "En communication" else "Appel en cours…")
-                show("phone")
+                telPage = "calls"; show("phone")
             }
         } catch (e: Exception) { }
         // back from the calling-accounts screen with « Banc » enabled: the role, once
@@ -577,7 +583,6 @@ class MainActivity : Activity() {
     private fun log(line: String) {
         val t = SimpleDateFormat("HH:mm:ss", Locale.ROOT).format(Date())
         journal.text = "$t  $line\n${journal.text}"
-        journalRadio.text = journal.text
     }
 
     /** The call card takes the place of the number field: who, and where it stands. */
@@ -606,7 +611,7 @@ class MainActivity : Activity() {
     private fun wipe() {
         msgList.removeAllViews()
         msgTo.setText(""); msgText.setText("")
-        journal.text = ""; journalRadio.text = ""
+        journal.text = ""
         if (core.callsNb == 0) number.setText("")
         status.text = "Appels et conversations effacés"
         ui.postDelayed({ showStatus() }, 1500)
@@ -633,39 +638,6 @@ class MainActivity : Activity() {
         msgScroll.post { msgScroll.fullScroll(View.FOCUS_DOWN) }
     }
 
-    /** The overflow menu: c54x.org sign-in and pages (opened IN the app), and "À propos". */
-    private fun siteMenu(anchor: View) {
-        val m = PopupMenu(this, anchor)
-        val signed = Session.valid(this)
-        val signin = m.menu.add(if (signed) "Moniteur c54x.org" else "Se connecter à c54x.org")
-        val signout = if (signed) m.menu.add("Se déconnecter (${Session.email(this)})") else null
-        val pages = LinkedHashMap<android.view.MenuItem, String>()
-        for ((t, u) in SITE_PAGES) pages[m.menu.add(t)] = u
-        val about = m.menu.add("À propos")
-        m.setOnMenuItemClickListener { item ->
-            when (item) {
-                signin -> if (signed) show("monitor") else signIn()
-                signout -> signOut()
-                about -> aboutDialog()
-                else -> pages[item]?.let { openInApp(it) }
-            }
-            true
-        }
-        m.show()
-    }
-
-    private fun aboutDialog() {
-        android.app.AlertDialog.Builder(this)
-            .setTitle("Network Monitor")
-            .setMessage("Version 0.17.0\n\n" +
-                "Un téléphone du banc osmo-operator : radio vue par Android, " +
-                "trames LAPDm / DTAP / S1AP du tableau de bord, et le nœud lui-même - c54x.org par défaut.\n\n" +
-                "c54x.org · GPL-3.0")
-            .setPositiveButton("c54x.org") { _, _ -> openInApp("https://c54x.org/") }
-            .setNegativeButton("Fermer", null)
-            .show()
-    }
-
     /** Outside c54x.org: the phone's browser (or the app that handles the link). */
     private fun openUrl(url: String) {
         try {
@@ -679,20 +651,41 @@ class MainActivity : Activity() {
     private var monitorFor = ""             // the session (or "visiteur") the monitor was loaded with
     private var monitorNext: String? = null // a page asked from a menu or a chip, for the next load
 
-    // the console's sections (osmo-web.html, nav button[data-p]: /web/#name) and the pages of the site (c3-nav.js)
-    private val WEB_SECTIONS = listOf("Console" to "etat", "Spectres" to "spectres", "Trames" to "trames",
-        "Journaux" to "journaux", "Machine" to "machine", "Messager" to "sms", "Cœur" to "coeur")
-    private val SITE_PAGES = listOf("c54x.org — Accueil" to "https://c54x.org/", "Wiki" to "https://c54x.org/wiki/",
+    // Site: what c54x.org has and the app does not show natively. Not here, as they are native: the console's
+    // Spectres (Réseau > BTS / MS), Trames (tab Trames), Journaux (Réseau > Banc). osmo-web.html: nav button[data-p].
+    private var siteItems = listOf<Pair<String, String>>()
+    private var siteUrl = ""                 // the entry of the dropdown last asked
+    private fun siteEntries(admin: Boolean) = listOf(
+        "Mon mobile (console : lancer, écho, son)" to C54x.WEB + "#etat",
+        "Machine et services" to C54x.WEB + "#machine",
+        "Messager" to C54x.WEB + "#sms") +
+        (if (admin) listOf("Cœur de réseau (administrateur)" to C54x.WEB + "#coeur") else emptyList()) + listOf(
+        "Telnet : le VTY de ton mobile" to "https://c54x.org/telnet/",
+        "c54x.org — Accueil" to "https://c54x.org/", "Wiki" to "https://c54x.org/wiki/",
         "Git" to "https://c54x.org/git/", "FAQ" to "https://c54x.org/faq/", "Talk" to "https://c54x.org/talk/",
-        "Cours" to "https://c54x.org/cours/", "Telnet" to "https://c54x.org/telnet/", "Vidéos" to "https://c54x.org/videos/",
+        "Cours" to "https://c54x.org/cours/", "Vidéos" to "https://c54x.org/videos/",
         "À propos du projet" to "https://c54x.org/about/")
+
+    /** The dropdown of Site, rebuilt when the session changes (the core: the administrator only). */
+    private fun siteList() {
+        val items = siteEntries(C54x.admin(this))
+        if (items == siteItems) return
+        siteItems = items
+        val sel = findViewById<Spinner>(R.id.site_sel)
+        sel.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, items.map { it.first })
+        if (siteUrl.isEmpty()) siteUrl = items[0].second
+        sel.setSelection(items.indexOfFirst { it.second == siteUrl }.coerceAtLeast(0), false)
+    }
 
     private fun ourHost(h: String?) = h != null && (h == "c54x.org" || h.endsWith(".c54x.org"))
 
-    /** A page of c54x.org, in the app's WebView (tab "c54x"). */
+    /** A page of c54x.org, in the app's WebView (tab Site). */
     private fun openInApp(url: String) {
         monitorNext = url
-        if (tab == "monitor") loadMonitor(false) else show("monitor")
+        siteItems.indexOfFirst { it.second == url }.takeIf { it >= 0 }?.let {
+            siteUrl = url; findViewById<Spinner>(R.id.site_sel).setSelection(it, false)
+        }
+        if (tab == "site") loadMonitor(false) else show("site")
     }
 
     private fun signIn() { startActivity(Intent(this, LoginActivity::class.java)) }
@@ -723,31 +716,7 @@ class MainActivity : Activity() {
             "Session valable jusqu'à ${SimpleDateFormat("HH:mm", Locale.ROOT).format(Date(Session.expires(this)))}"
             else "Visiteur, en lecture seule (spectres, trames, journaux). Google, GitHub ou ton e-mail pour piloter ton mobile.") +
             "\nNœud de l'appli : $host"
-        findViewById<Button>(R.id.btn_c54x_auth).text = if (on) "Se déconnecter" else "Se connecter"
-    }
-
-    /** The quick entries over the WebView: the console's sections, then the site. */
-    private fun monitorChips() {
-        val box = findViewById<LinearLayout>(R.id.monitor_chips)
-        box.removeAllViews()
-        val admin = C54x.admin(this)
-        val chips = WEB_SECTIONS.filter { it.second != "coeur" || admin }.map { it.first to C54x.WEB + "#" + it.second } +
-            listOf("Accueil" to "https://c54x.org/", "Wiki" to "https://c54x.org/wiki/", "Git" to "https://c54x.org/git/",
-                "FAQ" to "https://c54x.org/faq/", "Talk" to "https://c54x.org/talk/", "Cours" to "https://c54x.org/cours/",
-                "Telnet" to "https://c54x.org/telnet/", "À propos" to "https://c54x.org/about/")
-        for ((t, u) in chips) {
-            val b = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
-                text = t; isAllCaps = false; textSize = 13f; minWidth = 0; minimumWidth = 0; minHeight = 0; minimumHeight = 0
-                setPadding(dp(12f), dp(6f), dp(12f), dp(6f))
-                setTextColor(if (dark) Color.WHITE else Color.rgb(0x5a, 0x2a, 0x00))
-                background = GradientDrawable().apply {
-                    cornerRadius = dp(16f).toFloat(); setColor(Color.argb(if (dark) 70 else 50, 255, 122, 0))
-                    setStroke(dp(1f), Color.rgb(255, 122, 0))
-                }
-                setOnClickListener { openInApp(u) }
-            }
-            box.addView(b, LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).apply { rightMargin = dp(6f) })
-        }
+        findViewById<Button>(R.id.btn_c54x_auth).text = if (on) "Se déconnecter" else "Se connecter (QR code, Google, GitHub, e-mail)"
     }
 
     /** The WebView of c54x.org: every page of the site stays in it; other sites go to the browser. */
@@ -820,11 +789,7 @@ class MainActivity : Activity() {
      *  without a session, the console as a visitor, read only. */
     private fun loadMonitor(force: Boolean) {
         val v = Session.value(this)
-        vis(R.id.monitor_out, false)
-        vis(R.id.monitor_login, v == null)
-        findViewById<TextView>(R.id.monitor_who).text = if (v != null) Session.email(this) + (if (C54x.admin(this)) " · admin" else "")
-            else "visiteur · lecture seule"
-        monitorChips()
+        siteList()
         val w = monitorView()
         val key = v ?: "visiteur"
         val next = monitorNext
@@ -835,14 +800,14 @@ class MainActivity : Activity() {
             when {
                 next != null -> w.loadUrl(next)
                 force && w.url?.let { Uri.parse(it).host }.let { ourHost(it) } -> w.reload()
-                else -> w.loadUrl(Session.MONITOR)
+                else -> w.loadUrl(siteUrl.ifEmpty { Session.MONITOR })
             }
         }
     }
 
     override fun onBackPressed() {
         val w = monitor
-        if (tab == "monitor" && w != null && w.canGoBack()) w.goBack() else super.onBackPressed()
+        if (tab == "site" && w != null && w.canGoBack()) w.goBack() else super.onBackPressed()
     }
 
     private fun showStatus() {
@@ -885,51 +850,74 @@ class MainActivity : Activity() {
     // ── Tabs and modes ───────────────────────────────────────────────────────
     private fun vis(id: Int, on: Boolean) { findViewById<View>(id).visibility = if (on) View.VISIBLE else View.GONE }
 
+    private fun integOn() = tab == "phone" && telPage == "integ" && enrolled
+
     private fun show(name: String) {
         tab = name
-        val framesOn = name == "radio" && radioPage == "frames"
-        vis(R.id.scroll, name != "messages" && name != "monitor" && !framesOn)
-        vis(R.id.panel_frames, framesOn)
-        vis(R.id.panel_messages, name == "messages")
-        vis(R.id.panel_quick, name == "quick")
-        if (name == "quick") quickNote()
-        vis(R.id.panel_join, name == "phone" && !enrolled)
-        vis(R.id.panel_phone, name == "phone" && enrolled)
-        vis(R.id.panel_radio, name == "radio" && radioPage == "cell")
-        vis(R.id.panel_log, name == "radio" && radioPage == "log")
+        val phone = name == "phone"
+        if (phone && !enrolled) telPage = "calls"
+        if (phone && telPage == "integ" && mode == 0) telPage = "calls"
+        val msgs = phone && enrolled && telPage == "msgs"
+        vis(R.id.scroll, name != "site" && name != "frames" && !msgs)
+        vis(R.id.panel_frames, name == "frames")
+        vis(R.id.panel_messages, msgs)
+        vis(R.id.panel_site, name == "site")
+        vis(R.id.panel_nosip, phone && !enrolled && onC54x)
+        vis(R.id.nosip_admin, C54x.admin(this))
+        vis(R.id.panel_join, phone && !enrolled && !onC54x)
+        vis(R.id.panel_phone, phone && enrolled && telPage == "calls")
+        vis(R.id.panel_proxy, integOn())
+        if (integOn()) { proxyNote(); natifNote(); btNote(); quickNote() }
         vis(R.id.panel_node, name == "node")
         vis(R.id.panel_account, name == "account")
-        vis(R.id.panel_monitor, name == "monitor")
-        if (name == "monitor") loadMonitor(false)
+        if (name == "site") loadMonitor(false)
         if (name == "account") c54xNote()
-        vis(R.id.panel_proxy, name == "proxy")
-        if (name == "proxy") { proxyNote(); natifNote(); btNote() }
-        vis(R.id.nav_radio, name == "radio")
         vis(R.id.nav_node, name == "node")
-        listOf("cell" to R.id.sub_cell, "frames" to R.id.sub_frames, "log" to R.id.sub_log).forEach { (k, id) ->
-            findViewById<View>(id).alpha = if (k == radioPage) 1f else 0.5f
+        vis(R.id.nav_tel, phone && enrolled)
+        vis(R.id.sub_integ, mode >= 1)
+        listOf("calls" to R.id.sub_calls, "msgs" to R.id.sub_msgs, "integ" to R.id.sub_integ).forEach { (k, id) ->
+            findViewById<View>(id).alpha = if (k == telPage) 1f else 0.5f
+        }
+        // the bottom bar: the destination shown, in orange
+        listOf("node" to R.id.tab_node, "frames" to R.id.tab_frames, "phone" to R.id.tab_phone, "site" to R.id.tab_site,
+            "account" to R.id.tab_account).forEach { (k, id) ->
+            val b = findViewById<Button>(id)
+            b.setTypeface(null, if (k == name) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+            if (k == name) b.setTextColor(Color.rgb(255, 122, 0)) else b.setTextColor(themeText)
         }
         showStatus()
         etatAt = 0
         cellsAt = 0
         if (name == "node") showNode()
-        if (name == "radio") ensureFrames()
+        if (name == "frames") ensureFrames()
     }
 
-    /** The node, one pane at a time: BTS, MS, services, console (Expert). */
+    private val themeText by lazy { findViewById<Button>(R.id.tab_account).textColors }
+
+    /** Réseau, one pane at a time: BTS, MS, Banc, Console (Expert), Cellule. */
     private fun showNode() {
         val pages = nodePages
         nodePage = nodePage.coerceIn(0, pages.size - 1)
         val p = pages[nodePage]
         vis(R.id.spectrum, p == "bts" || p == "ms")
-        vis(R.id.services, p == "services")
-        vis(R.id.panel_console, p == "console")
         vis(R.id.panel_banc, p == "banc")
+        vis(R.id.services, p == "banc" && !onC54x)
+        vis(R.id.panel_console, p == "console")
+        vis(R.id.panel_radio, p == "cell")
+        vis(R.id.sub_console, mode == 2)
+        listOf("bts" to R.id.sub_bts, "ms" to R.id.sub_ms, "banc" to R.id.sub_banc, "console" to R.id.sub_console, "cell" to R.id.sub_cell)
+            .forEach { (k, id) -> findViewById<View>(id).alpha = if (k == p) 1f else 0.5f }
         bancAt = 0
-        nodeTitle.text = "${NODE_TITLES[p]}\n${pages.indices.joinToString(" ") { if (it == nodePage) "●" else "○" }}"
+        nodeTitle.text = NODE_TITLES[p]
         if ((p == "bts" || p == "ms") && onC54x) spectrum.fail("c54x.org : lecture du spectre…")
         psdAt = 0
         etatAt = 0
+        cellsAt = 0
+    }
+
+    private fun nodeGo(page: String) {
+        nodePage = nodePages.indexOf(page).coerceAtLeast(0)
+        showNode()
     }
 
     private fun nodeStep(d: Int) {
@@ -961,11 +949,10 @@ class MainActivity : Activity() {
     private fun applyMode() {
         val m = mode
         modeState.text = "Mode : ${listOf("Basique", "Medium", "Expert")[m]}"
-        vis(R.id.tab_radio, m >= 1)
         vis(R.id.tab_node, m >= 1)
-        vis(R.id.tab_proxy, m >= 1)
+        vis(R.id.tab_frames, m >= 1)
         vis(R.id.panel_trunk, m == 2)
-        if (m == 0 && (tab == "radio" || tab == "node" || tab == "proxy")) show("phone") else show(tab)
+        if (m == 0 && (tab == "node" || tab == "frames")) show("phone") else show(tab)
     }
 
     private fun tick() {
@@ -974,13 +961,13 @@ class MainActivity : Activity() {
             val sec = (now - callSince) / 1000
             callInfo.text = "En communication · %02d:%02d".format(sec / 60, sec % 60)
         }
-        if (tab == "radio" && radioPage == "cell" && now - cellsAt > 2000) {
-            cellsAt = now
-            refreshCells()
-        }
         if (tab != "node") return
         val h = host
         val page = nodePages[nodePage.coerceIn(0, nodePages.size - 1)]
+        if (page == "cell") {
+            if (now - cellsAt > 2000) { cellsAt = now; refreshCells() }
+            return
+        }
         if (onC54x) return tickC54x(page, now)
         if ((page == "bts" || page == "ms") && !psdBusy) {
             psdBusy = true
@@ -1004,7 +991,7 @@ class MainActivity : Activity() {
             bancAt = now
             banc()
         }
-        if ((page == "services" || page == "console") && now - etatAt > 5000) {
+        if ((page == "banc" || page == "console") && now - etatAt > 5000) {
             etatAt = now
             bg({ http("http://$h:8090/api/etat") }) { d, err -> showEtat(d, err) }
         }
@@ -1038,7 +1025,7 @@ class MainActivity : Activity() {
                 }
             }
         }
-        if ((page == "services" || page == "console") && now - etatAt > 5000) {
+        if (page == "console" && now - etatAt > 5000) {
             etatAt = now
             bgReply({ C54x.call(this, "etat") }) { r, err -> showEtatC54x(r, err) }
         }
@@ -1066,28 +1053,14 @@ class MainActivity : Activity() {
     private fun showEtatC54x(r: C54x.Reply?, err: String?) {
         val d = r?.json
         if (r == null || !r.ok || d == null) {
-            services.text = "c54x.org : ${r?.why() ?: "injoignable ($err)"}"
+            findViewById<TextView>(R.id.vty_hint).text = "c54x.org : ${r?.why() ?: "injoignable ($err)"}"
             findViewById<View>(R.id.btn_vty).isEnabled = false
             return
         }
-        val sb = StringBuilder("c54x.org — la chaîne du banc\n\n")
-        val et = d.optJSONArray("etapes") ?: JSONArray()
-        for (i in 0 until et.length()) {
-            val e = et.getJSONObject(i)
-            val pid = e.opt("pid")
-            sb.append("${if (pid != null && pid != JSONObject.NULL) "●" else "○"} ${e.optString("nom")}\n")
-        }
+        // the chain and the core are shown once, in Réseau > Banc; here only what the console needs
         val co = d.optJSONArray("coeur") ?: JSONArray()
-        sb.append("\nCœur de réseau (${co.length()})\n")
-        for (i in 0 until co.length()) {
-            val c = co.getJSONObject(i)
-            sb.append("${if (c.optBoolean("vivant")) "●" else "○"} %-5s %s\n".format(c.optString("nom"), c.optString("proc")))
-        }
-        val b = d.optJSONObject("banc")
-        if (b != null) sb.append("\nBanc : ${if (b.optBoolean("en_cours")) "commande en cours" else "au repos"} (${b.optString("quoi")})\n")
-        if (d.optBoolean("visiteur")) sb.append("\n" + (if (d.optBoolean("anonyme")) "Visiteur : lecture seule."
-            else "Console VTY : commandes « show … » ; le cœur de réseau est réservé à l'administrateur."))
-        services.text = sb.toString()
+        findViewById<TextView>(R.id.vty_hint).text = if (!d.optBoolean("visiteur")) "" else if (d.optBoolean("anonyme"))
+            "Visiteur : lecture seule." else "Commandes « show … » ; le cœur de réseau est réservé à l'administrateur."
         findViewById<View>(R.id.btn_vty).isEnabled = true
         // the VTYs of the core network, as the console's own terminal lists them
         val v = JSONArray()
@@ -1170,7 +1143,7 @@ class MainActivity : Activity() {
         etatAt = 0
         services.text = ""
         trunk(null)
-        if (tab == "radio") ensureFrames()
+        if (tab == "frames") ensureFrames()
         if (tab == "node") showNode()
     }
 
@@ -1263,7 +1236,7 @@ class MainActivity : Activity() {
     private fun banc() {
         val st = findViewById<TextView>(R.id.banc_state)
         if (!enrolled) {
-            st.text = "Associez d'abord ce téléphone au nœud (onglet Tél. : invitation ou QR code)."
+            st.text = "Associez d'abord ce téléphone au nœud (onglet Téléphone : invitation ou QR code)."
             findViewById<TextView>(R.id.banc_text).text = ""
             return
         }
@@ -1404,7 +1377,6 @@ class MainActivity : Activity() {
     }
 
     // ── The quick start ──────────────────────────────────────────────────────
-    private var quickFrom = false
     private val ALL_PERMS: Array<String> = arrayOf(
         Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS,
         Manifest.permission.CALL_PHONE,
@@ -1413,31 +1385,30 @@ class MainActivity : Activity() {
     ) + (if (Build.VERSION.SDK_INT >= 33) arrayOf(Manifest.permission.POST_NOTIFICATIONS) else emptyArray()) +
         (if (Build.VERSION.SDK_INT >= 31) arrayOf(Manifest.permission.BLUETOOTH_CONNECT) else emptyArray())
 
-    /** A tick in front of what is done; what is still missing, in words. */
+    /** Téléphone > Intégration: a tick in front of what is done; what is still missing, in words. */
     private fun quickNote() {
         fun mark(id: Int, done: Boolean) {
-            val b = findViewById<Button>(id)
+            val b = findViewById<TextView>(id)
             val t = b.text.toString().removePrefix("✓ ")
             b.text = if (done) "✓ $t" else t
         }
         val perms = ALL_PERMS.all { checkSelfPermission(it) == PackageManager.PERMISSION_GRANTED }
-        mark(R.id.q_scan, enrolled)
         mark(R.id.q_perms, perms)
-        mark(R.id.q_natif, Bench.nativeActive(this))
-        mark(R.id.q_sim, Proxy.enabled(this))
-        mark(R.id.q_rcs, rcsAllowed())
+        mark(R.id.natif_title, Bench.nativeActive(this))
+        mark(R.id.proxy_title, Proxy.enabled(this))
+        mark(R.id.btn_proxy_rcs, rcsAllowed())
         val st = findViewById<TextView>(R.id.q_state)
         st.text = when {
-            !enrolled -> "Commencez par l'étape 1 : sans compte sur un nœud, le reste ne peut pas se régler."
-            !perms -> "Compte : ${prefs.getString("msisdn", "")} sur ${host}. Accordez les autorisations (étape 2)."
+            !enrolled -> "Sans compte sur un nœud, rien ne peut se régler ici."
+            !perms -> "Compte : ${prefs.getString("msisdn", "")} sur ${host}. Accordez d'abord les autorisations."
             Bench.native(this) && !Bench.accountEnabled(this) ->
-                "Étape 3 : activez le compte « Banc » dans l'écran des comptes téléphoniques, puis revenez ici."
+                "Activez le compte « Banc » dans l'écran des comptes téléphoniques, puis revenez ici."
             Bench.nativeActive(this) && !Bench.redirects(this) ->
-                "Étape 3 : acceptez aussi la redirection des appels, pour que le clavier natif confie les numéros du banc à « Banc »."
-            else -> "Compte : ${prefs.getString("msisdn", "")} sur ${host}. Les étapes 3 à 6 sont à choisir selon l'usage ; touchez Terminer quand c'est bon."
+                "Acceptez aussi la redirection des appels, pour que le clavier natif confie les numéros du banc à « Banc »."
+            else -> "Compte : ${prefs.getString("msisdn", "")} sur ${host}. Le reste est à choisir selon l'usage."
         }
         if (enrolled && !onC54x) bg({ Proxy.call(this, "/proxy/bluetooth", null) ?: JSONObject() }) { d, _ ->
-            mark(R.id.q_bt, d?.optJSONObject("ligne")?.optBoolean("connecte") == true)
+            mark(R.id.bt_title, d?.optJSONObject("ligne")?.optBoolean("connecte") == true)
         }
     }
 
@@ -1477,7 +1448,7 @@ class MainActivity : Activity() {
         val h = host
         if (onC54x) {
             status.text = "L'invitation SIP vient d'un nœud local (administrateur). Sur c54x.org, ton mobile et ton numéro " +
-                "sont dans la console : onglet c54x, Console."
+                "sont dans la console : onglet Site, Mon mobile."
             return
         }
         if (pseudo.isEmpty() || code.isEmpty()) {
@@ -1499,8 +1470,10 @@ class MainActivity : Activity() {
                     .apply()
                 register()
                 startForegroundService(Intent(this, ProxyService::class.java))
-                show(if (quickFrom) "quick" else "phone")
-                quickFrom = false
+                // the first number: the phone's settings, once
+                telPage = if (prefs.getBoolean("quick_done", false)) "calls" else "integ"
+                prefs.edit().putBoolean("quick_done", true).apply()
+                show("phone")
             }
         }
     }
@@ -1599,7 +1572,7 @@ class MainActivity : Activity() {
         val num = msgTo.text.toString().trim().replace(" ", "")
         val body = msgText.text.toString()
         val to = Factory.instance().createAddress("sip:$num@${prefs.getString("sip_domain", "")}")
-        if (!enrolled) { status.text = "Pas de compte sur un nœud (onglet Tél.)"; return }
+        if (!enrolled) { status.text = "Pas de compte sur un nœud (onglet Téléphone)"; return }
         if (num.isEmpty() || to == null || body.isEmpty()) {
             status.text = "Numéro ou message manquant"
             return
@@ -1656,7 +1629,7 @@ class MainActivity : Activity() {
         if (requestCode == 5) {
             natifNote(if (Bench.redirects(this)) "" else "Redirection non accordée. Paramètres > Applications > Applications par défaut > " +
                 "Redirection des appels (ou « Appli de transfert d'appel ») : choisissez Network Monitor.")
-            if (tab == "quick") quickNote()
+            if (integOn()) quickNote()
         }
     }
 
@@ -1679,7 +1652,7 @@ class MainActivity : Activity() {
 
     private fun natif(on: Boolean) {
         if (on) {
-            if (!enrolled) return natifNote("Il faut d'abord un compte sur un nœud (onglet Tél.).")
+            if (!enrolled) return natifNote("Il faut d'abord un compte sur un nœud (onglet Téléphone).")
             val missing = (arrayOf(Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS,
                 Manifest.permission.CALL_PHONE,
                 Manifest.permission.RECORD_AUDIO) +
@@ -1747,7 +1720,7 @@ class MainActivity : Activity() {
 
     @SuppressLint("MissingPermission")
     private fun btPair() {
-        if (!enrolled || onC54x) return btShow(JSONObject().put("ok", true).put("message", "Il faut d'abord un compte sur un nœud (onglet Tél.)."))
+        if (!enrolled || onC54x) return btShow(JSONObject().put("ok", true).put("message", "Il faut d'abord un compte sur un nœud local (onglet Téléphone)."))
         if (Build.VERSION.SDK_INT >= 31 && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(Manifest.permission.BLUETOOTH_CONNECT), 4)
             return
@@ -1771,7 +1744,7 @@ class MainActivity : Activity() {
             val follow = object : Runnable {
                 var n = 0
                 override fun run() {
-                    if (me != btWatch || isDestroyed || tab != "proxy") return
+                    if (me != btWatch || isDestroyed || !integOn()) return
                     bg({ Proxy.call(this@MainActivity, "/proxy/bluetooth", null) ?: JSONObject() }) { s, _ ->
                         btShow(s)
                         val busy = (s?.optInt("fenetre") ?: 0) > 0 || (s?.optString("message") ?: "").contains("mise en place")
