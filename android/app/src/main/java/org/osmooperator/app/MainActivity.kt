@@ -131,7 +131,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.concurrent.thread
 
-const val VERSION = "0.23.0"
+const val VERSION = "0.24.0"
 
 class MainActivity : Activity() {
     private lateinit var core: Core
@@ -611,6 +611,17 @@ class MainActivity : Activity() {
         super.onPause()
     }
 
+    // [0.24.0] the app out of sight (background, screen off): c54x.org is not asked anything (C54xPhone.shown)
+    override fun onStart() {
+        super.onStart()
+        C54xPhone.wake()
+    }
+
+    override fun onStop() {
+        C54xPhone.shown = false
+        super.onStop()
+    }
+
     override fun onDestroy() {
         if (gated) { super.onDestroy(); return }
         if (::tel.isInitialized) tel.stop()
@@ -987,7 +998,7 @@ class MainActivity : Activity() {
             etatAt = now
             bgReply({ C54x.call(this, "etat") }) { r, err -> showEtatC54x(r, err) }
         }
-        if (page == "banc" && now - bancAt > 4000) {
+        if (page == "banc" && now - bancAt > 5000) {
             bancAt = now
             bancC54x()
         }

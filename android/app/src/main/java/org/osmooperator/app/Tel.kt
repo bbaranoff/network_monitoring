@@ -10,11 +10,13 @@
 //                     "appel": "" | CALL_RECEIVED | CALL_PRESENT (rings here) | MO_CALL_PROC | CALL_DELIVERED | ACTIVE ...}
 //   POST api/sms     {"vers", "texte"} -> {"messages"} | {"vider": true} -> {"messages": []}
 //   POST api/appel   {"action": "appeler", "vers"} | {"action": "decrocher"} | {"action": "raccrocher"} -> {erreur, texte}
+//   GET  api/son-ws  [0.24.0] WebSocket: binary s16le 8 kHz both ways (down: what the mobile hears, up: the microphone)
 //   GET  api/son     the sound the mobile hears, a never-ending body of raw s16le mono 8 kHz (409: no mobile running)
 //   POST api/son     {"pcm": base64 of s16le mono 8 kHz} -> {"ok"} (409 « pas de micro ici »: the bench's phone when
 //                    the host's voice holds its uplink: listening only)
-// Polled every 2 s (sms: messages and call state; 1 s during a call) and 6 s (ms; 2.5 s while starting) while the app
-// runs, its screen hidden included: an incoming call rings (Bench.ring), a new SMS is a notification.
+// Polled [0.24.0] every 6 s (sms: messages and call state; 15 s on another tab of the app) and 15 s (ms) while the
+// app is on screen, not at all in the background (the quota of c54x.org's Worker): an incoming call rings
+// (Bench.ring), a new SMS is a notification.
 // v0.23 - « DEUX COMPTES »: one C54xPhone per account (slot "" = the app's session, "b" = the second one, see
 // Session), each in one half of the screen (compact). Its own session, poll, notifications (named after its
 // account), conversations, journal; ONE sound at a time between them (CallAudio.current).
@@ -178,25 +180,41 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
         barCalls.alpha = if (page == "calls") 1f else 0.5f; barMsgs.alpha = if (page == "msgs") 1f else 0.5f
     }
 
-    // ── the poll: while the app runs ─────────────────────────────────────────────────────────────
+    // ── the poll: while the app is on screen ─────────────────────────────────────────────────────
+    // [0.24.0] every request goes through c54x.org's Cloudflare Worker, whose free plan stops at 100 000 a
+    // day (error 1027 on 2026-12-17): api/sms every 6 s (15 s on another tab of the app), api/ms every 15 s,
+    // NOTHING while the app is in the background or the screen is off (MainActivity onStart / onStop);
+    // the sound of a call is one WebSocket (CallAudio), not a request every 200 ms.
+    companion object {
+        @Volatile var shown = true
+        private val polls = mutableListOf<Thread>()
+        /** MainActivity.onStart: the app is seen again, the poll at once. */
+        fun wake() { shown = true; synchronized(polls) { polls.forEach { it.interrupt() } } }
+    }
+
     fun start() {
         if (running) return
         running = true
-        thread(name = "c54x-tel") {
-            var msAt = 0L
+        val t = thread(name = "c54x-tel") {
+            var msAt = 0L; var smsAt = 0L
             while (running) {
-                if (Session.valid(a, slot)) {
-                    try { val r = C54x.call(a, "sms", null, 8000, slot); a.runOnUiThread { gotSms(r) } }
-                    catch (e: Exception) { a.runOnUiThread { readErr = "c54x.org injoignable"; drawHead() } }
-                    val now = SystemClock.elapsedRealtime()
-                    if (now - msAt > (if (starting() || busy.isNotEmpty()) 2500 else 6000)) {
+                val now = SystemClock.elapsedRealtime()
+                if (shown && Session.valid(a, slot)) {
+                    if (now - smsAt >= (if (visible) 6000 else 15000)) {
+                        smsAt = now
+                        try { val r = C54x.call(a, "sms", null, 8000, slot); a.runOnUiThread { gotSms(r) } }
+                        catch (e: Exception) { a.runOnUiThread { readErr = "c54x.org injoignable"; drawHead() } }
+                    }
+                    if (now - msAt >= 15000) {
                         msAt = now
                         try { val r = C54x.call(a, "ms", null, 8000, slot); a.runOnUiThread { gotMs(r) } } catch (e: Exception) { }
                     }
                 }
-                try { Thread.sleep(if (appel.isNotEmpty()) 1000 else 2000) } catch (e: InterruptedException) { }
+                try { Thread.sleep(1000) } catch (e: InterruptedException) { smsAt = 0L; msAt = 0L }
             }
+            synchronized(polls) { polls.remove(Thread.currentThread()) }
         }
+        synchronized(polls) { polls.add(t) }
     }
 
     fun stop() { running = false; audio.stop(); Bench.stopRing() }
@@ -628,8 +646,11 @@ class C54xPhone(private val a: Activity, private val root: LinearLayout, private
     }
 }
 
-/** The sound of the call, as the console plays it: GET api/son (s16le 8 kHz) to the earpiece, the microphone
- *  (8 kHz, 200 ms at a time) by POST api/son. Echo cancellation: the voice-communication source and mode. */
+/** The sound of the call, as the console plays it. [0.24.0] Both ways in ONE WebSocket, api/son-ws (one request
+ *  through c54x.org's Worker for the whole call): binary frames of s16le 8 kHz, what the mobile hears to the
+ *  earpiece, the microphone 40 ms at a time back. If the WebSocket does not open (an older osmo-web, a proxy):
+ *  the HTTP way, GET api/son to the earpiece, the microphone 200 ms at a time by POST api/son.
+ *  Echo cancellation: the voice-communication source and mode. */
 class CallAudio(private val ctx: Context, private val slot: String, private val say: (String) -> Unit,
                 private val stolen: () -> Unit = {}) {
     companion object {
@@ -641,7 +662,13 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
     @Volatile var muted = false
     var speaker = false; private set
     @Volatile private var gen = 0
+    @Volatile private var ws: okhttp3.WebSocket? = null      // open: the microphone goes there too
+    @Volatile private var viaHttp = false                    // the WebSocket never opened: POST api/son
     private val am = ctx.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+    private val client by lazy {
+        okhttp3.OkHttpClient.Builder().connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(0, java.util.concurrent.TimeUnit.MILLISECONDS).pingInterval(20, java.util.concurrent.TimeUnit.SECONDS).build()
+    }
 
     fun start() {
         val prev = synchronized(CallAudio::class.java) { current.also { current = this } }
@@ -651,7 +678,7 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
 
     @Synchronized private fun begin() {
         if (on) return
-        on = true; val g = ++gen
+        on = true; val g = ++gen; viaHttp = false
         try { am.mode = AudioManager.MODE_IN_COMMUNICATION } catch (e: Exception) { }
         say("son : connexion…")
         thread(name = "son-dl") { listen(g) }
@@ -662,6 +689,7 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
         synchronized(CallAudio::class.java) { if (current === this) current = null }
         if (!on) return
         on = false; gen++; muted = false
+        ws?.let { ws = null; try { it.close(1000, null) } catch (e: Exception) { } }
         try { @Suppress("DEPRECATION") am.isSpeakerphoneOn = false; am.mode = AudioManager.MODE_NORMAL } catch (e: Exception) { }
         speaker = false
         say("")
@@ -683,8 +711,17 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
                 .setBufferSizeInBytes(maxOf(min, 3200) * 2).setTransferMode(AudioTrack.MODE_STREAM).build()
         } catch (e: Exception) { say("son : haut-parleur indisponible"); return }
         track.play()
+        var http = false                                   // the WebSocket never opened: the HTTP way from now on
         try {
             while (on && gen == g) {
+                if (!http) {
+                    when (socket(g, track)) {
+                        WS_FIN -> return
+                        WS_NON -> { http = true; viaHttp = true }
+                        else -> { if (on && gen == g) try { Thread.sleep(2000) } catch (e: InterruptedException) { } }
+                    }
+                    continue
+                }
                 try {
                     val h = URL(C54x.API + "son").openConnection() as HttpURLConnection
                     h.instanceFollowRedirects = false
@@ -723,6 +760,47 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
         }
     }
 
+    private val WS_FIN = 0; private val WS_NON = 1; private val WS_ENCORE = 2
+
+    /** One WebSocket api/son-ws, until it closes: WS_FIN (refused for good: signed out), WS_NON (never opened, not
+     *  a refusal of osmo-web: take the HTTP way), WS_ENCORE (it ran, or 409 the mobile is (re)starting: again). */
+    private fun socket(g: Int, track: AudioTrack): Int {
+        val fin = java.util.concurrent.CountDownLatch(1)
+        var ouvert = false; var code = 0; var why = ""
+        val req = okhttp3.Request.Builder().url(C54x.API + "son-ws")
+            .header("User-Agent", C54x.UA).header("Cookie", C54x.cookie(ctx, slot)).build()
+        var reste: Byte? = null                                    // an odd byte kept for the next frame
+        val w = client.newWebSocket(req, object : okhttp3.WebSocketListener() {
+            override fun onOpen(webSocket: okhttp3.WebSocket, response: okhttp3.Response) {
+                ouvert = true
+                if (on && gen == g) { ws = webSocket; say("son : écoute") } else webSocket.close(1000, null)
+            }
+            override fun onMessage(webSocket: okhttp3.WebSocket, bytes: okio.ByteString) {
+                if (!(on && gen == g)) return
+                var b = bytes.toByteArray()
+                reste?.let { r -> b = byteArrayOf(r) + b; reste = null }
+                val even = b.size and 1.inv()
+                if (even < b.size) reste = b[even]
+                if (even > 0) track.write(b, 0, even)
+            }
+            override fun onClosing(webSocket: okhttp3.WebSocket, c: Int, reason: String) { webSocket.close(1000, null) }
+            override fun onClosed(webSocket: okhttp3.WebSocket, c: Int, reason: String) { fin.countDown() }
+            override fun onFailure(webSocket: okhttp3.WebSocket, t: Throwable, response: okhttp3.Response?) {
+                code = response?.code ?: 0
+                why = try { JSONObject(response?.body?.string() ?: "").optString("erreur") } catch (e: Exception) { "" }
+                fin.countDown()
+            }
+        })
+        while (!fin.await(300, java.util.concurrent.TimeUnit.MILLISECONDS))
+            if (!(on && gen == g)) { w.cancel(); break }
+        if (ws === w) ws = null
+        if (!(on && gen == g)) return WS_FIN
+        if (ouvert) { say("son : reconnexion"); return WS_ENCORE }
+        if (code == 403 || code in 300..399) { say("son : " + why.ifEmpty { "HTTP $code" }); return WS_FIN }
+        if (code == 409) { say("son : " + why.ifEmpty { "pas de mobile" }); return WS_ENCORE }
+        return WS_NON
+    }
+
     @android.annotation.SuppressLint("MissingPermission")
     private fun talk(g: Int) {
         if (ctx.checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -733,12 +811,21 @@ class CallAudio(private val ctx: Context, private val slot: String, private val 
             AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 6400) * 2) } catch (e: Exception) { say("son : micro indisponible"); return }
         if (rec.state != AudioRecord.STATE_INITIALIZED) { rec.release(); say("son : micro indisponible"); return }
         rec.startRecording()
-        val buf = ByteArray(3200)          // 200 ms
+        val buf = ByteArray(3200)          // 200 ms by HTTP; 40 ms frames in the WebSocket
         try {
             while (on && gen == g) {
                 var got = 0
-                while (got < buf.size && on && gen == g) { val n = rec.read(buf, got, buf.size - got); if (n <= 0) break; got += n }
+                while (got < buf.size && on && gen == g) {
+                    val n = rec.read(buf, got, minOf(640, buf.size - got)); if (n <= 0) break; got += n
+                    val w = ws
+                    if (w != null) {                                // the WebSocket: each 40 ms as it comes
+                        if (muted) java.util.Arrays.fill(buf, 0, got, 0)
+                        w.send(okio.ByteString.of(*buf.copyOfRange(0, got and 1.inv())))
+                        got = 0
+                    }
+                }
                 if (got <= 0 || !(on && gen == g)) continue
+                if (!viaHttp) continue                              // the WebSocket is (re)opening: not a request each 200 ms
                 if (muted) java.util.Arrays.fill(buf, 0, got, 0)
                 val b64 = Base64.encodeToString(buf, 0, got, Base64.NO_WRAP)
                 val r = try { C54x.call(ctx, "son", JSONObject().put("pcm", b64), 4000, slot) } catch (e: Exception) { null }
