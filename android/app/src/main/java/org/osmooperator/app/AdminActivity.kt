@@ -32,7 +32,7 @@ import kotlin.concurrent.thread
 class AdminActivity : Activity() {
     private lateinit var liste: LinearLayout
     private lateinit var etat: TextView
-    private lateinit var btnInterco: Button
+    private lateinit var btnScan: Button
 
     data class Noeud(val nom: String, val adresses: List<String>, val jeton: String) {
         @Volatile var info: JSONObject? = null
@@ -47,15 +47,15 @@ class AdminActivity : Activity() {
         val racine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 64, 32, 32) }
         racine.addView(TextView(this).apply { text = "Mes nœuds"; textSize = 26f; setTextColor(Color.rgb(255, 122, 0)) })
         racine.addView(TextView(this).apply {
-            text = "1. Inscris-toi en admin sur un banc : scanne son QR admin (sa console, « 🛡 QR admin »).\n" +
-                "2. Inscris-toi sur un autre banc avec SON QR admin (par exemple c54x.org/web, le hub).\n" +
-                "3. « Interconnecter » apparaît : les bancs sont reliés par le WAN (WireGuard + appels entre eux).\n" +
-                "L'un des bancs doit être le hub (c54x.org). Le téléphone doit joindre chaque banc : même réseau local, ou le tunnel de l'appli."
+            text = "1. Ouvre la page web de ton premier banc, connecté en admin : la boîte « 🛡 QR admin ». Scanne-la.\n" +
+                "2. « ➕ Connecter un autre banc » : scanne le QR admin de la page web de l'autre banc ; il est relié au premier.\n" +
+                "3. ✕ sur un banc relié : la liaison est défaite.\n" +
+                "Les liaisons passent par le hub (c54x.org) : son QR admin doit être l'un des deux. Le téléphone doit joindre chaque banc (même réseau, ou le tunnel de l'appli)."
             textSize = 14f; setPadding(0, 12, 0, 12)
         })
-        racine.addView(bouton("📷 Scanner un QR admin (inscription admin sur un banc)") { scanner() })
-        btnInterco = bouton("🔗 Interconnecter les bancs") { interconnecter() }
-        racine.addView(btnInterco)
+        // [2026-12-19] the first bench, then « connect another bench »: each by the admin QR code of its web page
+        btnScan = bouton("") { scanner() }
+        racine.addView(btnScan)
         racine.addView(bouton("↻ Actualiser") { actualiser() })
         racine.addView(bouton("📱 Ouvrir le moniteur (banc, proxy)") {
             startActivity(Intent(this, MainActivity::class.java))
@@ -66,13 +66,13 @@ class AdminActivity : Activity() {
         racine.addView(liste)
         setContentView(ScrollView(this).apply { addView(racine) })
         charger()
-        intent?.data?.let { ajouter(it.toString()) }
+        intent?.data?.let { if (ajouter(it.toString()) && noeuds.size >= 2) interconnecter() }
         actualiser()
     }
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
-        i.data?.let { ajouter(it.toString()); actualiser() }
+        i.data?.let { if (ajouter(it.toString()) && noeuds.size >= 2) interconnecter() else actualiser() }
     }
 
     private fun bouton(t: String, f: () -> Unit) = Button(this).apply {
@@ -97,19 +97,20 @@ class AdminActivity : Activity() {
         prefs().edit().putString("noeuds", a.toString()).apply()
     }
 
-    private fun ajouter(lien: String) {
+    private fun ajouter(lien: String): Boolean {
         val u = try { Uri.parse(lien.trim()) } catch (e: Exception) { null }
         val j = u?.getQueryParameter("j") ?: ""
         val h = (u?.getQueryParameter("h") ?: "").split(',').map { it.trim() }.filter { Regex("^[A-Za-z0-9.:-]+$").matches(it) }
         if (u == null || u.scheme != "osmo" || u.host != "noeud" || j.length < 32 || h.isEmpty()) {
-            etat.text = "Ce QR code n'est pas un QR admin de nœud (console du nœud, « 🛡 QR admin »)."
-            return
+            etat.text = "Ce QR code n'est pas un QR admin de banc (sa page web, en admin : « 🛡 QR admin »)."
+            return false
         }
         val nom = u.getQueryParameter("n")?.takeIf { it.isNotEmpty() } ?: h[0]
         noeuds.removeAll { it.nom == nom || it.adresses.any { a -> a in h } }
         noeuds += Noeud(nom, h, j)
         garder()
         etat.text = "✓ Inscrit en admin sur le banc « $nom »."
+        return true
     }
 
     private fun scanner() {
@@ -122,7 +123,8 @@ class AdminActivity : Activity() {
                     if (Wan.estLienWan(u)) {
                         // the WAN QR code here too: the app's own tunnel, to reach the nodes
                         Wan.rejoindre(this, t) { etat.text = it }
-                    } else { ajouter(t); actualiser() }
+                    } else if (ajouter(t) && noeuds.size >= 2) interconnecter()     // another bench: linked at once
+                    else actualiser()
                 }
                 .addOnFailureListener { e -> etat.text = "Lecteur de QR code indisponible : ${e.message}" }
         } catch (e: Exception) { etat.text = "Lecteur de QR code indisponible : ${e.message}" }
@@ -165,7 +167,8 @@ class AdminActivity : Activity() {
     private fun dessiner() {
         liste.removeAllViews()
         // the button only once inscribed as administrator on two benches at least
-        btnInterco.visibility = if (noeuds.size >= 2) android.view.View.VISIBLE else android.view.View.GONE
+        btnScan.text = if (noeuds.isEmpty()) "📷 Scanner le QR admin du premier banc (sa page web)"
+            else "➕ Connecter un autre banc (scanner le QR admin de sa page web)"
         liste.addView(TextView(this).apply {
             text = when (noeuds.size) {
                 0 -> "Inscrit en admin sur aucun banc : scanne un QR admin."
@@ -202,11 +205,40 @@ class AdminActivity : Activity() {
             val co = if (b.isNull("contact")) "✗ jamais connecté" else b.getInt("contact").let {
                 if (it == 0) "hub" else if (it < 180) "✓ connecté" else "✗ déconnecté (${it / 60} min)" }
             val ac = when (b.opt("actif")) { true -> "✓ actif"; false -> "✗ arrêté"; "partiel" -> "◐ partiel"; else -> "actif ?" }
-            liste.addView(TextView(this).apply {
+            val ligne = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; setPadding(0, 10, 0, 10) }
+            ligne.addView(TextView(this).apply {
                 text = "n${b.optInt("n")} ${b.optString("nom")} · ${b.optString("adresse")}\nindicatif ${b.optString("indicatif")} · mobiles ${b.optString("numeros")} · $co · $ac"
-                textSize = 15f; setPadding(0, 10, 0, 10)
+                textSize = 15f
+            }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+            val n = b.optInt("n")
+            if (n >= 2) ligne.addView(Button(this).apply {
+                text = "✕"; isAllCaps = false
+                setOnClickListener { oublierLiaison(n, "n$n ${b.optString("nom")} (indicatif ${b.optString("indicatif")})") }
             })
+            liste.addView(ligne)
         }
+    }
+
+    /** ✕: the hub undoes the link of bench n (its tunnel peer, its trunks); asked first. */
+    private fun oublierLiaison(n: Int, quoi: String) {
+        val hub = noeuds.firstOrNull { it.info?.optBoolean("hub") == true } ?: return
+        android.app.AlertDialog.Builder(this).setTitle("Défaire la liaison ?")
+            .setMessage("Le banc $quoi ne sera plus relié au WAN (le hub retire son tunnel et ses lignes d'appel). " +
+                "Pour le relier de nouveau : « Connecter un autre banc » et son QR admin.")
+            .setPositiveButton("Défaire") { _, _ ->
+                etat.text = "Retrait du banc n$n…"
+                thread {
+                    val t = try {
+                        val (c, d) = appel(hub, "/admin/retirer", JSONObject().put("n", n), 40000)
+                        if (c == 200 && d.optBoolean("ok"))
+                            "✓ Liaison du banc n$n défaite." + if (d.optBoolean("lignes_a_la_main"))
+                                " (Des lignes écrites à la main pour lui restent dans la configuration Asterisk du hub.)" else ""
+                        else "✗ ${d.optString("erreur", "HTTP $c")}"
+                    } catch (e: Exception) { "✗ hub injoignable : ${e.message}" }
+                    runOnUiThread { etat.text = t; actualiser() }
+                }
+            }
+            .setNegativeButton("Annuler", null).show()
     }
 
     private fun interconnecter() {
