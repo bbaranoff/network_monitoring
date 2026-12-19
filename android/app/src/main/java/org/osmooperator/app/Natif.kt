@@ -330,10 +330,13 @@ class BenchConnection(private val call: Call?) : Connection() {
 class BenchRedirect : android.telecom.CallRedirectionService() {
     override fun onPlaceCall(handle: Uri, initialPhoneAccount: PhoneAccountHandle, allowInteractiveResponse: Boolean) {
         val brut = (handle.schemeSpecificPart ?: "").replace(" ", "").replace("-", "")
-        // [2026-12-19] « * » IN FRONT = OUT BY THE BENCH, whatever the number (*600, *0612345678): typed in the normal
-        // dialer, no menu. (A code ending with # stays the operator's: *#06#, *21*...#.)
-        val prefixe = brut.length > 1 && brut.startsWith("*") && !brut.endsWith("#") && brut.substring(1).all { it.isDigit() || it == '+' }
-        val num = if (prefixe) brut.substring(1) else brut
+        // [2026-12-19] THE PREFIX OF THE BENCH: « 77 » in front = out by the bench, whatever the number (77600 = the
+        // echo test, 773001, 770612345678), typed in the normal dialer. « prefixe_banc » in the preferences to change
+        // it. « * » in front works too (*600); a code ending with # stays the operator's (*#06#, *21*...#).
+        val pre = Bench.prefs(this).getString("prefixe_banc", "77") ?: "77"
+        val p = listOf(pre, "*").firstOrNull { it.isNotEmpty() && brut.length > it.length && brut.startsWith(it) }
+        val prefixe = p != null && !brut.endsWith("#") && brut.substring(p.length).all { it.isDigit() || it == '+' }
+        val num = if (prefixe) brut.substring(p!!.length) else brut
         val banc = Bench.handle(this)
         if (Bench.nativeActive(this) && initialPhoneAccount != banc && (prefixe || Bench.isBenchNumber(this, num))) {
             // [2026-12-19] THE NORMAL PHONE SCREEN: the call is handed to the account « Banc » (BenchConnectionService),
