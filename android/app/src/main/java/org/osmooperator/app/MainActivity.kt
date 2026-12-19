@@ -598,6 +598,9 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         if (integOn()) { natifNote(); proxyNote(); quickNote() }    // back from a settings screen
+        // [2026-12-19] the line's service again, the app in front: it takes the microphone type now (Android only allows
+        // it from the foreground, with RECORD_AUDIO granted) - the voice of a call on the native screen is heard
+        if (enrolled) try { startForegroundService(Intent(this, ProxyService::class.java)) } catch (e: Exception) { }
         // A call placed for the native keypad while the screen was elsewhere
         // (Bench.dialInApp): it is shown here, with its Hang up button.
         try {

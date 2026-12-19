@@ -25,6 +25,9 @@
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- [2026-12-19] the microphone with the app in the background (a call on the native call screen): without it
+         Android 14 gives the SIP stack a silent microphone - the voice of the phone never reached the bench -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- An incoming call wakes the screen and shows the app. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
@@ -122,6 +125,6 @@
             </intent-filter>
         </service>
         <service android:name=".ProxyService" android:exported="false"
-            android:foregroundServiceType="dataSync" />
+            android:foregroundServiceType="dataSync|microphone" />
     </application>
 </manifest>
