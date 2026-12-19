@@ -137,7 +137,7 @@
                         <Button android:id="@+id/btn_c54x_auth" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Se connecter" android:textAllCaps="false"/>
                     </LinearLayout>
                     <!-- another node: the ADMINISTRATOR of c54x.org only (C54x.lanNode) -->
-                    <TextView android:id="@+id/node_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Nœud : c54x.org, ou (administrateur) une IP locale / WireGuard" android:textStyle="bold"/>
+                    <TextView android:id="@+id/node_label" android:layout_width="match_parent" android:layout_height="wrap_content" android:text="Nœud : c54x.org, ou l\'IP de ton nœud (réseau local, WireGuard)" android:textStyle="bold"/>
                     <LinearLayout android:id="@+id/node_row" android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
                         <EditText android:id="@+id/node" android:layout_width="0dp" android:layout_height="wrap_content" android:hint="c54x.org" android:inputType="textUri" android:layout_weight="1"/>
                         <Button android:id="@+id/btn_node" android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="OK" android:textAllCaps="false"/>

@@ -76,11 +76,12 @@ object C54x {
 
     fun admin(c: Context) = prefs(c).getBoolean("c54x_admin", false) && Session.valid(c)
 
-    /** The LAN / WireGuard node, for an administrator who typed one; null: the node is c54x.org.
-     *  A UI gate only: a LAN node keeps its own access rules. */
+    /** The node typed by the user (an IP or a name: LAN, WireGuard...); null: the node is c54x.org.
+     *  [2026-12-19] anyone may choose his node, no longer the administrator only: a node keeps its own
+     *  access rules (enrolment, its own administrator), the app opens nothing it would not. */
     fun lanNode(c: Context): String? {
         val n = prefs(c).getString("node", "")?.trim() ?: ""
-        return if (n.isNotEmpty() && n != Session.NODE && admin(c)) n else null
+        return if (n.isNotEmpty() && n != Session.NODE) n else null
     }
 
     // ── the telephone (v0.17): the same sign-in gives the SIP account ──────────────────────────────

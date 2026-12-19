@@ -221,6 +221,11 @@ class LoginActivity : Activity() {
             gravity = Gravity.CENTER; textSize = 14f
             setShadowLayer(6f, 0f, 0f, if (dark) Color.BLACK else Color.WHITE)
         }, 14f)
+        // [2026-12-19] its own node, without a c54x.org account: an IP (LAN, WireGuard) and the app opens on it
+        root.add(link("Mon nœud : entrer son IP (réseau local, WireGuard), sans compte c54x.org") { ownNode() }.apply {
+            gravity = Gravity.CENTER; textSize = 14f
+            setShadowLayer(6f, 0f, 0f, if (dark) Color.BLACK else Color.WHITE)
+        }, 6f)
         return ScrollView(this).apply {
             isFillViewport = true; fitsSystemWindows = true
             addView(root)
@@ -409,6 +414,31 @@ class LoginActivity : Activity() {
         if (numero.isNotEmpty()) m.putExtra("numero", numero)
         startActivity(m)
         finish()
+    }
+
+    /** The node typed here (« 192.168.1.20 », « 10.99.0.2 », a name): kept as the node of the app (C54x.lanNode),
+     *  then the app opens on it without a c54x.org account - the node has its own enrolment. */
+    private fun ownNode() {
+        val prefs = getSharedPreferences("compte", MODE_PRIVATE)
+        val field = EditText(this).apply {
+            hint = "192.168.1.20"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            setSingleLine(); setText(prefs.getString("node", "")?.takeIf { it != Session.NODE } ?: "")
+        }
+        android.app.AlertDialog.Builder(this)
+            .setTitle("L'adresse de ton nœud")
+            .setMessage("L'IP (ou le nom) de la machine du banc, sur ton réseau local ou en WireGuard.")
+            .setView(LinearLayout(this).apply { setPadding(dp(20f), dp(8f), dp(20f), 0); addView(field) })
+            .setPositiveButton("Ouvrir") { _, _ ->
+                val h = field.text.toString().trim().replace(Regex("^[a-z]+://"), "").substringBefore('/').substringBefore(':')
+                if (h.isEmpty()) {
+                    Toast.makeText(this, "Une adresse, par exemple 192.168.1.20", Toast.LENGTH_LONG).show()
+                } else {
+                    prefs.edit().putString("node", h).apply()
+                    withoutAccount()
+                }
+            }
+            .setNegativeButton("Annuler", null)
+            .show()
     }
 
     private fun withoutAccount() {

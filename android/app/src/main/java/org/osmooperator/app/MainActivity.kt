@@ -520,14 +520,13 @@ class MainActivity : Activity() {
         checkAdmin()
     }
 
-    /** The node of the app: c54x.org, unless the administrator typed a LAN / WireGuard one. The field
-     *  shows only to the administrator; anyone else saved on a LAN node goes back to c54x.org. */
+    /** The node of the app: c54x.org, unless the user typed another one (an IP: LAN, WireGuard...).
+     *  [2026-12-19] the field shows to everyone, not only to the administrator. */
     private fun refreshNode() {
         val before = host
         lan = C54x.lanNode(this)
-        val admin = C54x.admin(this)
-        vis(R.id.node_label, admin)
-        vis(R.id.node_row, admin)
+        vis(R.id.node_label, true)
+        vis(R.id.node_row, true)
         node.setText(lan ?: Session.NODE)
         if (host != before) {
             etatAt = 0; bancAt = 0; vty = JSONArray(); services.text = ""; bancLogs = JSONArray()
@@ -1045,14 +1044,10 @@ class MainActivity : Activity() {
     }
 
     // ── The node ─────────────────────────────────────────────────────────────
-    /** The administrator's choice: a LAN / WireGuard node, or c54x.org (empty, or « c54x.org »). */
+    /** The user's choice: a node by its IP or name (LAN, WireGuard...), or c54x.org (empty, or « c54x.org »). */
     private fun setNode(typed: String) {
         var h = typed.trim().replace(Regex("^[a-z]+://"), "").substringBefore('/').substringBefore(':')
         if (h.isEmpty() || h == Session.NODE || h.endsWith("." + Session.NODE)) h = Session.NODE
-        if (h != Session.NODE && !C54x.admin(this)) {
-            android.widget.Toast.makeText(this, "Un autre nœud que c54x.org : administrateur seulement", android.widget.Toast.LENGTH_LONG).show()
-            h = Session.NODE
-        }
         prefs.edit().putString("node", h).apply()
         bancLogs = JSONArray()
         refreshNode()
