@@ -100,7 +100,9 @@ class AdminActivity : Activity() {
     private fun ajouter(lien: String): Boolean {
         val u = try { Uri.parse(lien.trim()) } catch (e: Exception) { null }
         val j = u?.getQueryParameter("j") ?: ""
-        val h = (u?.getQueryParameter("h") ?: "").split(',').map { it.trim() }.filter { Regex("^[A-Za-z0-9.:-]+$").matches(it) }
+        // the addresses: public (https://name/banc), WireGuard (10.99.0.x), local - tried in that order
+        val h = (u?.getQueryParameter("h") ?: "").split(',').map { it.trim() }
+            .filter { Regex("^(https://[A-Za-z0-9.-]+(:\\d+)?(/[A-Za-z0-9_-]+)?|[A-Za-z0-9.:-]+)$").matches(it) }
         if (u == null || u.scheme != "osmo" || u.host != "noeud" || j.length < 32 || h.isEmpty()) {
             etat.text = "Ce QR code n'est pas un QR admin de banc (sa page web, en admin : « 🛡 QR admin »)."
             return false
@@ -136,7 +138,8 @@ class AdminActivity : Activity() {
         val essais = listOfNotNull(n.joignable) + n.adresses.filter { it != n.joignable }
         for (a in essais) {
             try {
-                val c = URL("http://${if (a.contains(':')) a else "$a:8081"}$chemin").openConnection() as HttpURLConnection
+                val base = if (a.startsWith("https://")) a else "http://${if (a.contains(':')) a else "$a:8081"}"
+                val c = URL("$base$chemin").openConnection() as HttpURLConnection
                 c.connectTimeout = 4000; c.readTimeout = attente
                 c.setRequestProperty("X-Jeton-Admin", n.jeton)
                 if (corps != null) {
