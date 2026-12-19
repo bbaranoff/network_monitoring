@@ -13,8 +13,8 @@ android {
         targetSdk 34
         // [2026-12-19] versionCode: set per flavor below (banc < proxy < admin)
         // of the same version (same applicationId and key: the account is kept)
-        versionCode 3 * 65
-        versionName "0.45.0"
+        versionCode 3 * 66
+        versionName "0.46.0"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui
         // ne servent qu aux emulateurs, l APK pesait 141 Mo - un telechargement
         // tronque sur le telephone donne « package non valide ».
@@ -32,14 +32,14 @@ android {
         // [2026-12-19] versionCode 3*BASE (banc), +1 (proxy), +2 (admin): each installs over the one before it
         banc {
             dimension "usage"
-            versionCode 3 * 65
+            versionCode 3 * 66
             buildConfigField "boolean", "PROXY", "false"
             buildConfigField "boolean", "ADMIN", "false"
         }
         proxy {
             dimension "usage"
             versionNameSuffix "-proxy"
-            versionCode 3 * 65 + 1
+            versionCode 3 * 66 + 1
             buildConfigField "boolean", "PROXY", "true"
             buildConfigField "boolean", "ADMIN", "false"
         }
@@ -48,7 +48,7 @@ android {
         admin {
             dimension "usage"
             versionNameSuffix "-admin"
-            versionCode 3 * 65 + 2
+            versionCode 3 * 66 + 2
             buildConfigField "boolean", "PROXY", "true"
             buildConfigField "boolean", "ADMIN", "true"
         }

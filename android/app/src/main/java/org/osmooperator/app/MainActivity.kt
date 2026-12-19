@@ -500,6 +500,12 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.tab_frames).setOnClickListener { show("frames") }
         findViewById<Button>(R.id.tab_phone).setOnClickListener { show("phone") }
         findViewById<Button>(R.id.tab_account).setOnClickListener { show("account") }
+        // [2026-12-19] APK « admin »: the tab of the benches (AdminActivity: enrolment by admin QR, interconnection,
+        // each bench connected and active)
+        findViewById<Button>(R.id.tab_admin).apply {
+            visibility = if (BuildConfig.ADMIN) View.VISIBLE else View.GONE
+            setOnClickListener { startActivity(Intent(this@MainActivity, AdminActivity::class.java)) }
+        }
         spectrum.onSwipe = { dir -> nodeStep(-dir) }          // swipe left: the next pane
         tel = C54xPhone(this, findViewById(R.id.panel_c54x_tel), dark, { signIn() }, { telGo("msgs") })
         tel.start()

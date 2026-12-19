@@ -176,12 +176,13 @@ class AdminActivity : Activity() {
         })
         for (n in noeuds) {
             val i = n.info
+            fun actif(v: Any?) = when (v) { true -> "✓ actif"; false -> "✗ arrêté"; "partiel" -> "◐ partiel"; else -> "actif ?" }
             val ligne = when {
                 i == null -> "…"
-                i.has("erreur") -> "✗ " + i.optString("erreur")
-                i.optBoolean("hub") -> "★ hub du WAN (${i.optString("wan", "10.99.0.1")})"
-                !i.isNull("wan") -> "✓ dans le WAN : ${i.optString("wan")}"
-                else -> "○ hors WAN"
+                i.has("erreur") -> "✗ non connecté : " + i.optString("erreur")
+                else -> "✓ connecté · ${actif(i.opt("actif"))}" +
+                    (if (i.isNull("indicatif")) "" else " · indicatif ${i.optString("indicatif")} · mobiles ${i.optString("numeros")}") + "\n" +
+                    when { i.optBoolean("hub") -> "★ hub du WAN (${i.optString("wan")})"; !i.isNull("wan") -> "dans le WAN : ${i.optString("wan")}"; else -> "○ hors WAN" }
             }
             liste.addView(TextView(this).apply {
                 text = "${n.nom}\n$ligne"; textSize = 16f; setPadding(0, 18, 0, 18)
@@ -192,6 +193,19 @@ class AdminActivity : Activity() {
                     true
                 }
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
+        // the hub knows every bench of the WAN: connected (tunnel) and active
+        val bancs = noeuds.firstNotNullOfOrNull { it.info?.optJSONArray("bancs") } ?: return
+        liste.addView(TextView(this).apply { text = "Tous les bancs du WAN (vus par le hub)"; textSize = 18f; setPadding(0, 24, 0, 8) })
+        for (k in 0 until bancs.length()) {
+            val b = bancs.getJSONObject(k)
+            val co = if (b.isNull("contact")) "✗ jamais connecté" else b.getInt("contact").let {
+                if (it == 0) "hub" else if (it < 180) "✓ connecté" else "✗ déconnecté (${it / 60} min)" }
+            val ac = when (b.opt("actif")) { true -> "✓ actif"; false -> "✗ arrêté"; "partiel" -> "◐ partiel"; else -> "actif ?" }
+            liste.addView(TextView(this).apply {
+                text = "n${b.optInt("n")} ${b.optString("nom")} · ${b.optString("adresse")}\nindicatif ${b.optString("indicatif")} · mobiles ${b.optString("numeros")} · $co · $ac"
+                textSize = 15f; setPadding(0, 10, 0, 10)
+            })
         }
     }
 
