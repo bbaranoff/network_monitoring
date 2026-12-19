@@ -581,7 +581,21 @@ class MainActivity : Activity() {
 
     /** Back from the door (LoginActivity), signed in: the monitor. */
     /** [2026-12-19] an invitation scanned on the door (LoginActivity: QR code of a node, or the camera): enrolment now. */
+    /** [2026-12-19] the built-in WireGuard (Wan.kt): a QR code osmo://wan read by the login screen, or the tunnel
+     *  already configured: brought up at start (no question once Android allowed the VPN). */
+    private fun wanSay(t: String) {
+        status.text = t
+        android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show()
+        log(t)
+    }
+    private fun takeWan() {
+        val l = prefs.getString("wan_lien", null)
+        if (l != null) { prefs.edit().remove("wan_lien").apply(); return Wan.rejoindre(this, l) { wanSay(it) } }
+        if (Wan.configure(this) && Wan.etat != com.wireguard.android.backend.Tunnel.State.UP) Wan.monter(this) { wanSay(it) }
+    }
+
     private fun takeInvitation() {
+        takeWan()
         val inv = prefs.getString("invitation", null) ?: return
         prefs.edit().remove("invitation").apply()
         telPage = "calls"; show("phone")
@@ -1481,7 +1495,19 @@ class MainActivity : Activity() {
         val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         try {
             GmsBarcodeScanning.getClient(this, opts).startScan()
-                .addOnSuccessListener { b -> useInvitation(b.rawValue ?: "") }
+                .addOnSuccessListener { b ->
+                    // [2026-12-19] every QR code of the project, as on the door: the WAN, a node's invitation, c54x.org
+                    val t = b.rawValue ?: ""
+                    val u = try { Uri.parse(t.trim()) } catch (e: Exception) { null }
+                    when {
+                        Wan.estLienWan(u) -> Wan.rejoindre(this, t) { wanSay(it) }
+                        u != null && u.scheme == "osmo" && u.host == "inscription" -> useInvitation(t)
+                        u != null && ((u.scheme == "c54x" && u.host == "login") ||
+                            (u.scheme == "https" && u.host == Session.NODE && u.path?.startsWith("/app/login") == true)) ->
+                            startActivity(Intent(Intent.ACTION_VIEW, u, this, LoginActivity::class.java))
+                        else -> status.text = "QR code inconnu : ni une invitation de nœud, ni celui de c54x.org (menu « 📱 QR appli »), ni celui du WAN"
+                    }
+                }
                 .addOnFailureListener { e -> status.text = "Lecteur de QR code indisponible : ${e.message ?: e.javaClass.simpleName}" }
         } catch (e: Exception) {
             status.text = "Lecteur de QR code indisponible : ${e.message ?: e.javaClass.simpleName}"
@@ -1687,6 +1713,11 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == Wan.DEMANDE_VPN) {
+            if (resultCode == RESULT_OK) Wan.monter(this) { wanSay(it) }
+            else wanSay("VPN refusé : le tunnel WAN reste fermé (rescanner le QR code pour le redemander).")
+            return
+        }
         if (requestCode == 5) {
             natifNote(if (Bench.redirects(this)) "" else "Redirection non accordée. Paramètres > Applications > Applications par défaut > " +
                 "Redirection des appels (ou « Appli de transfert d'appel ») : choisissez Network Monitor.")

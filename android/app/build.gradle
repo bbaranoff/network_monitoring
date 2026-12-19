@@ -11,8 +11,8 @@ android {
         applicationId "org.osmooperator.app"
         minSdk 29
         targetSdk 34
-        versionCode 57
-        versionName "0.37.0"
+        versionCode 58
+        versionName "0.38.0"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui
         // ne servent qu aux emulateurs, l APK pesait 141 Mo - un telechargement
         // tronque sur le telephone donne « package non valide ».
@@ -88,4 +88,6 @@ dependencies {
     // The invitation QR code (osmo-inscription --nouveau-qrcode): Google's code
     // scanner opens the camera itself, no camera permission for the app.
     implementation "com.google.android.gms:play-services-code-scanner:16.1.0"
+    // [2026-12-19] the built-in WireGuard (Wan.kt): the official library, its GoBackend (a VpnService)
+    implementation "com.wireguard.android:tunnel:1.0.20230706"
 }

@@ -349,7 +349,7 @@ class LoginActivity : Activity() {
                 .addOnSuccessListener { b ->
                     val u = try { Uri.parse((b.rawValue ?: "").trim()) } catch (e: Exception) { null }
                     val ours = u != null && ((u.scheme == "https" && u.host == Session.NODE && u.path?.startsWith("/app/login") == true) ||
-                        (u.scheme == "c54x" && u.host == "login") || (u.scheme == "osmo" && u.host == "inscription"))
+                        (u.scheme == "c54x" && u.host == "login") || (u.scheme == "osmo" && (u.host == "inscription" || u.host == "wan")))
                     if (ours) handle(Intent(Intent.ACTION_VIEW, u))
                     else say("Ce QR code n'est ni celui de c54x.org (menu « 📱 QR appli ») ni une invitation d'un nœud (« Rejoindre ce nœud » de sa console).")
                 }
@@ -385,6 +385,11 @@ class LoginActivity : Activity() {
         val u = i?.data ?: return
         // [2026-12-19] an invitation of a node (its QR code): that node becomes the app's, without a c54x.org
         // account; MainActivity enrols at once (prefs « invitation », useInvitation)
+        // [2026-12-19] the QR code of the WAN (osmo://wan): the built-in WireGuard, set up by MainActivity (Wan.kt)
+        if (Wan.estLienWan(u)) {
+            getSharedPreferences("compte", MODE_PRIVATE).edit().putString("wan_lien", u.toString()).apply()
+            return withoutAccount()
+        }
         if (u.scheme == "osmo" && u.host == "inscription") {
             val noeud = u.getQueryParameter("noeud")?.trim() ?: ""
             if (noeud.isEmpty() || u.getQueryParameter("code").isNullOrEmpty()) return say("Cette invitation n'a pas d'adresse de nœud ou de code.")
