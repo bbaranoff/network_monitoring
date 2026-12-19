@@ -447,3 +447,17 @@ class BenchConnectionService : ConnectionService() {
         Bench.pendingIncoming = null
     }
 }
+
+/** [2026-12-19] *#*#100#*#* in the normal dialer: « my number on the bench ». The *#100# of the GSM mobiles (USSD
+ *  own-msisdn of the HLR) cannot be had here: Android gives every code ending with # to the SIM's operator. The
+ *  *#*#...#*#* codes are the only ones the dialer hands to an app (SECRET_CODE, host = the digits). */
+class CodeSecret : android.content.BroadcastReceiver() {
+    override fun onReceive(ctx: Context, i: Intent) {
+        val p = Bench.prefs(ctx)
+        val num = p.getString("msisdn", "") ?: ""
+        val noeud = p.getString("sip_domain", null) ?: p.getString("node", "") ?: ""
+        if (num.isEmpty()) Bench.notify(ctx, "Pas de numéro du banc", "Network Monitor n'est inscrit sur aucun nœud : scannez le QR code d'invitation.")
+        else Bench.notify(ctx, "Ton numéro du banc : $num", "Sur le nœud $noeud. Pour l'appeler depuis le banc : $num.")
+        android.widget.Toast.makeText(ctx, if (num.isEmpty()) "Pas de numéro du banc" else "Ton numéro du banc : $num", android.widget.Toast.LENGTH_LONG).show()
+    }
+}

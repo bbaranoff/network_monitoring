@@ -87,6 +87,13 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+        <!-- *#*#100#*#* in the normal dialer: the number of this phone on the bench (Natif.kt, CodeSecret) -->
+        <receiver android:name=".CodeSecret" android:exported="true">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SECRET_CODE" />
+                <data android:scheme="android_secret_code" android:host="100" />
+            </intent-filter>
+        </receiver>
         <receiver android:name=".CallReceiver" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.PHONE_STATE" />
