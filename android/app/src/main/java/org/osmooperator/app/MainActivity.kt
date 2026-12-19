@@ -505,7 +505,16 @@ class MainActivity : Activity() {
 
         // The SIP stack belongs to the process, not to this screen: with the
         // proxy on, the native Phone app drives it while the activity is gone.
-        core = Bench.core ?: Factory.instance().createCore(null, null, applicationContext).also { it.start() }
+        core = Bench.core ?: Factory.instance().createCore(null, null, applicationContext).also {
+            // [2026-12-19] 20 ms per RTP packet, fixed: on a slow Wi-Fi the adaptive rate control went up to 80 ms
+            // (652-byte A-law packets) and the voice of the phone never reached the GSM mobile (one-way audio).
+            try {
+                it.isAdaptiveRateControlEnabled = false
+                it.uploadPtime = 20
+                it.downloadPtime = 20
+            } catch (e: Exception) { }
+            it.start()
+        }
         Bench.hook(this, core)
         core.addListener(listener)
 
