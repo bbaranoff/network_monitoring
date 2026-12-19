@@ -167,6 +167,8 @@ class LoginActivity : Activity() {
         btnScan.setOnClickListener { scan() }
         card.add(btnScan, 18f)
         card.add(label("Le QR de c54x.org (menu « 📱 QR appli ») ou celui de la console de n'importe quel nœud (« Rejoindre ce nœud », sur http://IP-du-nœud:8080) : scanne-le, c'est tout.", 13f).apply { alpha = 0.8f }, 6f)
+        // [2026-12-19] OR its node by hand, from the first screen: IP, identifiant, mot de passe
+        card.add(bigButton("🖧 Mon nœud : IP, identifiant, mot de passe", Color.TRANSPARENT, fg, 0, ORANGE).apply { setOnClickListener { ownNode() } }, 12f)
 
         btnGoogle = bigButton("Continuer avec Google", Color.WHITE, Color.rgb(31, 31, 31), R.drawable.logo_google, Color.rgb(218, 220, 224))
         btnGoogle.setOnClickListener { oauth("google") }
@@ -437,16 +439,26 @@ class LoginActivity : Activity() {
             hint = "192.168.1.20"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             setSingleLine(); setText(prefs.getString("node", "")?.takeIf { it != Session.NODE } ?: "")
         }
+        val ident = EditText(this).apply { hint = "identifiant (ex. 3004 ou 200101)"; inputType = InputType.TYPE_CLASS_TEXT; setSingleLine() }
+        val mdp = EditText(this).apply { hint = "mot de passe"; inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD; setSingleLine() }
         android.app.AlertDialog.Builder(this)
             .setTitle("L'adresse de ton nœud")
-            .setMessage("L'IP (ou le nom) de la machine du banc, sur ton réseau local ou en WireGuard.")
-            .setView(LinearLayout(this).apply { setPadding(dp(20f), dp(8f), dp(20f), 0); addView(field) })
+            .setMessage("L'IP (ou le nom) de la machine du banc, sur ton réseau local ou en WireGuard (10.99.0.x). " +
+                "Avec l'identifiant et le mot de passe SIP de ton compte sur ce nœud, l'appli s'y inscrit tout de suite ; " +
+                "sans eux, elle ouvre le nœud en lecture (spectre, trames).")
+            .setView(LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL; setPadding(dp(20f), dp(8f), dp(20f), 0); addView(field)
+                addView(ident); addView(mdp)
+            })
             .setPositiveButton("Ouvrir") { _, _ ->
                 val h = field.text.toString().trim().replace(Regex("^[a-z]+://"), "").substringBefore('/').substringBefore(':')
                 if (h.isEmpty()) {
                     Toast.makeText(this, "Une adresse, par exemple 192.168.1.20", Toast.LENGTH_LONG).show()
                 } else {
-                    prefs.edit().putString("node", h).apply()
+                    val e = prefs.edit().putString("node", h)
+                    val u = ident.text.toString().trim()
+                    if (u.isNotEmpty()) e.putString("direct_user", u).putString("direct_mdp", Session.seal(mdp.text.toString()))
+                    e.apply()
                     withoutAccount()
                 }
             }

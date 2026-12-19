@@ -13,8 +13,8 @@ android {
         targetSdk 34
         // [2026-12-19] versionCode: banc = 2*BASE, proxy = 2*BASE+1, so the proxy always installs over the banc
         // of the same version (same applicationId and key: the account is kept)
-        versionCode 2 * 62
-        versionName "0.42.0"
+        versionCode 2 * 63
+        versionName "0.43.0"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui
         // ne servent qu aux emulateurs, l APK pesait 141 Mo - un telechargement
         // tronque sur le telephone donne « package non valide ».
@@ -36,7 +36,7 @@ android {
         proxy {
             dimension "usage"
             versionNameSuffix "-proxy"
-            versionCode 2 * 62 + 1
+            versionCode 2 * 63 + 1
             buildConfigField "boolean", "PROXY", "true"
         }
     }

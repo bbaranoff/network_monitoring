@@ -595,8 +595,21 @@ class MainActivity : Activity() {
         if (Wan.configure(this) && Wan.etat != com.wireguard.android.backend.Tunnel.State.UP) Wan.monter(this) { wanSay(it) }
     }
 
+    /** [2026-12-19] the door's « Mon nœud » with an identifiant and a password: the SIP account on that node, now. */
+    private fun takeDirect() {
+        val u = prefs.getString("direct_user", null) ?: return
+        val m = Session.open(prefs.getString("direct_mdp", "") ?: "") ?: ""
+        prefs.edit().remove("direct_user").remove("direct_mdp").apply()
+        val dom = prefs.getString("node", null)?.takeIf { it.isNotEmpty() } ?: host
+        prefs.edit().putString("msisdn", u).putString("sip_user", u).putString("sip_password", m)
+            .putString("sip_domain", dom).putInt("sip_port", 5060).putString("sip_transport", "udp").apply()
+        register()
+        telPage = "calls"; show("phone")
+    }
+
     private fun takeInvitation() {
         takeWan()
+        takeDirect()
         val inv = prefs.getString("invitation", null) ?: return
         prefs.edit().remove("invitation").apply()
         telPage = "calls"; show("phone")
