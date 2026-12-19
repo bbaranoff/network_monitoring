@@ -29,6 +29,8 @@
     <!-- An incoming call wakes the screen and shows the app. -->
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- « Tout autoriser »: the exemption from battery optimisation, asked in Android's own dialog -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- usesCleartextTraffic: the node speaks plain http (fft-web, osmo-reglages,

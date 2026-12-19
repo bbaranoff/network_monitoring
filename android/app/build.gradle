@@ -11,8 +11,8 @@ android {
         applicationId "org.osmooperator.app"
         minSdk 29
         targetSdk 34
-        versionCode 47
-        versionName "0.27.0"
+        versionCode 48
+        versionName "0.28.0"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui
         // ne servent qu aux emulateurs, l APK pesait 141 Mo - un telechargement
         // tronque sur le telephone donne « package non valide ».
@@ -38,6 +38,18 @@ android {
         debug {
             if (System.getenv("BANC_KEYSTORE")) signingConfig signingConfigs.banc
         }
+        // [2026-12-19] the APK given out is a RELEASE build (not debuggable), same key « banc »: Play Protect is
+        // warier of a debug APK; an installed debug build of the same key updates to it without uninstalling.
+        release {
+            minifyEnabled false
+            if (System.getenv("BANC_KEYSTORE")) signingConfig signingConfigs.banc
+        }
+    }
+
+    // [2026-12-19] the release build runs lint « vital »: a lint finding must not stop the APK (it never did in debug)
+    lint {
+        checkReleaseBuilds false
+        abortOnError false
     }
 
     compileOptions {

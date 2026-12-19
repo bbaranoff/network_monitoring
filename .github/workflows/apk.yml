@@ -39,9 +39,9 @@ jobs:
       - name: Build
         env:
           BANC_KEYSTORE_PASS: ${{ secrets.BANC_KEYSTORE_PASS }}
-        run: gradle -p android --no-daemon assembleDebug
+        run: gradle -p android --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: network-monitor-apk
-          path: android/app/build/outputs/apk/debug/*.apk
+          path: android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error

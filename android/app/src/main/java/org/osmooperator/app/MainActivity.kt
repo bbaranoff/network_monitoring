@@ -231,7 +231,7 @@ class MainActivity : Activity() {
             if (state == RegistrationState.Ok && !Bench.native(this@MainActivity)
                 && !prefs.getBoolean("natif_refus", false) && !prefs.getBoolean("natif_auto", false)) {
                 prefs.edit().putBoolean("natif_auto", true).apply()
-                runOnUiThread { natif(true) }
+                runOnUiThread { toutAutoriser() }       // the native mode is one of its steps
             }
         }
 
@@ -437,6 +437,8 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_redirect).setOnClickListener { askRedirection(true) }
         findViewById<Button>(R.id.btn_natif_off).setOnClickListener { prefs.edit().putBoolean("natif_refus", true).apply(); natif(false) }
         findViewById<Button>(R.id.btn_natif_comptes).setOnClickListener { openAccounts() }
+        // [2026-12-19] « Tout autoriser »: every permission and special access in a row, each screen opened by the app
+        findViewById<Button>(R.id.q_tout).setOnClickListener { toutAutoriser() }
         // Téléphone > Intégration: the permissions first (the rest has its own buttons below, ticked when done)
         findViewById<Button>(R.id.q_perms).setOnClickListener {
             val missing = ALL_PERMS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -598,13 +600,116 @@ class MainActivity : Activity() {
             }
         } catch (e: Exception) { }
         // back from the calling-accounts screen with « Banc » enabled: the role, once
-        if (!roleAsked && Bench.nativeActive(this) && !Bench.redirects(this)) askRedirection()
+        if (!roleAsked && Bench.nativeActive(this) && !Bench.redirects(this) && !tout) askRedirection()
         ui.post(poll)
+        actif = true
+        if (tout) ui.postDelayed({ toutSuite() }, 400)   // back from a screen of « Tout autoriser »: the next step
     }
 
     override fun onPause() {
+        actif = false
         ui.removeCallbacks(poll)
         super.onPause()
+    }
+
+    // ── « TOUT AUTORISER » (2026-12-19): the user only taps. Each step opens ITS screen (Android's own questions,
+    // the calling accounts, the redirection, the battery, the notification access) with one line saying what to touch;
+    // back in the app (onResume) the next step comes by itself. A step is tried once per run: a refusal never loops.
+    // Restricted settings (an APK installed outside the Play Store, Android 13+): no app may lift them itself - the
+    // app opens « App info » and says the two touches (⋮, then « Allow restricted settings »), then goes on.
+    private var tout = false
+    private var actif = false
+    private val toutFaits = HashSet<String>()
+
+    private fun toutAutoriser() {
+        tout = true; toutFaits.clear()
+        telPage = "integ"; show("phone")
+        toutSuite()
+    }
+
+    private fun toutDire(t: String) {
+        findViewById<TextView>(R.id.q_state).text = t
+        android.widget.Toast.makeText(this, t, android.widget.Toast.LENGTH_LONG).show()
+    }
+
+    /** The access of an APK installed by hand to restricted settings (AppOps, Android 13+): true = still blocked. */
+    private fun restreint(): Boolean = Build.VERSION.SDK_INT >= 33 && try {
+        val ao = getSystemService(android.app.AppOpsManager::class.java)
+        val m = ao.unsafeCheckOpNoThrow("android:access_restricted_settings", applicationInfo.uid, packageName)
+        m == android.app.AppOpsManager.MODE_ERRORED || m == android.app.AppOpsManager.MODE_IGNORED
+    } catch (e: Exception) { false }
+
+    private fun ouvrir(i: Intent, repli: Intent? = null) {
+        try { startActivity(i) } catch (e: Exception) {
+            try { if (repli != null) startActivity(repli) else toutSuite() } catch (e2: Exception) { toutSuite() }
+        }
+    }
+
+    private fun toutSuite() {
+        if (!tout || !actif) return
+        fun once(k: String) = toutFaits.add(k)
+        // 1. Android's own questions, all at once
+        val missing = ALL_PERMS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty() && once("perms")) {
+            toutDire("1/5 · Touchez « Autoriser » à chaque question d'Android.")
+            return requestPermissions(missing.toTypedArray(), 7)
+        }
+        // 2-3. the calls of the bench in the native Phone app (an account on a node needed)
+        if (enrolled) {
+            if (!Bench.native(this) && once("natif")) {
+                toutDire("2/5 · Dans la liste qui s'ouvre, activez « Banc », puis revenez (flèche retour).")
+                prefs.edit().remove("natif_refus").apply()
+                natif(true)
+                ui.postDelayed({ toutSuite() }, 700)      // nothing opened (account already on): go on
+                return
+            }
+            if (Bench.native(this) && !Bench.accountEnabled(this) && once("comptes")) {
+                toutDire("2/5 · Activez « Banc » dans la liste, puis revenez (flèche retour).")
+                return openAccounts()
+            }
+            if (Bench.nativeActive(this) && !Bench.redirects(this) && !roleAsked && once("redir")) {
+                toutDire("3/5 · Choisissez Network Monitor pour la redirection des appels.")
+                return askRedirection(true)
+            }
+        }
+        // 4. the battery: the SIP line held with the app closed, so a call rings
+        val pm = getSystemService(android.os.PowerManager::class.java)
+        if (pm != null && !pm.isIgnoringBatteryOptimizations(packageName) && once("batterie")) {
+            toutDire("4/5 · Touchez « Autoriser » : les appels sonneront même appli fermée.")
+            return ouvrir(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
+        }
+        // 5. the notification access (the proxy's messages), with the restricted settings in the way
+        if (!rcsAllowed()) {
+            val liste = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+            if (once("notif")) {
+                toutDire("5/5 · Activez Network Monitor. Si Android dit « Paramètre restreint », touchez OK puis revenez.")
+                return ouvrir(if (Build.VERSION.SDK_INT >= 30) Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                        android.content.ComponentName(this, MessagesListener::class.java).flattenToString()) else liste, liste)
+            }
+            if ((restreint() || Build.VERSION.SDK_INT >= 33) && once("restreint")) {
+                toutFaits.remove("notif")                  // once allowed: the notification access again
+                android.app.AlertDialog.Builder(this)
+                    .setTitle("Un dernier réglage")
+                    .setMessage("Android bloque ce réglage pour une appli installée hors du Play Store.\n\n" +
+                        "Dans l'écran qui s'ouvre :\n  1. touchez ⋮ (en haut à droite)\n  2. « Autoriser les paramètres restreints »\n" +
+                        "  3. confirmez, puis revenez : l'appli continue toute seule.")
+                    .setPositiveButton("Ouvrir") { _, _ ->
+                        ouvrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                    }
+                    .setNegativeButton("Plus tard") { _, _ -> tout = false; quickNote() }
+                    .show()
+                return
+            }
+        }
+        // done: what is still missing, in words
+        tout = false
+        quickNote()
+        val reste = listOfNotNull(
+            if (ALL_PERMS.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) "des autorisations" else null,
+            if (enrolled && !Bench.nativeActive(this)) "le compte « Banc »" else null,
+            if (!rcsAllowed()) "l'accès aux notifications" else null)
+        toutDire(if (reste.isEmpty()) "✓ Tout est autorisé." else "Reste à accorder : ${reste.joinToString(", ")} - touchez « Tout autoriser » pour reprendre.")
     }
 
     // [0.24.0] the app out of sight (background, screen off): c54x.org is not asked anything (C54xPhone.shown)
