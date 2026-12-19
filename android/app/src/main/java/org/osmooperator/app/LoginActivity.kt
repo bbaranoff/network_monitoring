@@ -163,10 +163,10 @@ class LoginActivity : Activity() {
 
         // [2026-12-17] FIRST: the QR code of c54x.org (signed in on the site: menu « 📱 QR appli », or the console's
         // « Rejoindre le nœud »): open the app, « Scanner », that's all: the same account, nothing to type.
-        btnScan = bigButton("📷 Scanner le QR code de c54x.org", ORANGE, Color.rgb(17, 17, 17), 0, ORANGE)
+        btnScan = bigButton("📷 Scanner un QR code (c54x.org ou ton nœud)", ORANGE, Color.rgb(17, 17, 17), 0, ORANGE)
         btnScan.setOnClickListener { scan() }
         card.add(btnScan, 18f)
-        card.add(label("Connecté sur c54x.org ? Menu « 📱 QR appli » : scanne-le, c'est tout.", 13f).apply { alpha = 0.8f }, 6f)
+        card.add(label("Le QR de c54x.org (menu « 📱 QR appli ») ou celui de la console de n'importe quel nœud (« Rejoindre ce nœud », sur http://IP-du-nœud:8080) : scanne-le, c'est tout.", 13f).apply { alpha = 0.8f }, 6f)
 
         btnGoogle = bigButton("Continuer avec Google", Color.WHITE, Color.rgb(31, 31, 31), R.drawable.logo_google, Color.rgb(218, 220, 224))
         btnGoogle.setOnClickListener { oauth("google") }
