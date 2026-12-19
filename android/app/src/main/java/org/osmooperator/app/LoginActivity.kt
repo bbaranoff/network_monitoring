@@ -75,6 +75,7 @@ class LoginActivity : Activity() {
         setContentView(build())
         email.setText(prefs.getString("c54x_login", "") ?: "")
         config()
+        if (savedInstanceState == null) Perms.demander(this)   // [2026-12-19] the permissions first, then the rest
         if (savedInstanceState == null) handle(intent)      // not again on a rotation: a jeton or a code serves once
     }
 

@@ -65,6 +65,7 @@ class AdminActivity : Activity() {
         liste = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         racine.addView(liste)
         setContentView(ScrollView(this).apply { addView(racine) })
+        Perms.demander(this)
         charger()
         intent?.data?.let { if (ajouter(it.toString()) && noeuds.size >= 2) interconnecter() }
         actualiser()
