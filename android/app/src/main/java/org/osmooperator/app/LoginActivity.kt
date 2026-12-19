@@ -396,7 +396,10 @@ class LoginActivity : Activity() {
         if (u.scheme == "osmo" && u.host == "inscription") {
             val noeud = u.getQueryParameter("noeud")?.trim() ?: ""
             if (noeud.isEmpty() || u.getQueryParameter("code").isNullOrEmpty()) return say("Cette invitation n'a pas d'adresse de nœud ou de code.")
-            getSharedPreferences("compte", MODE_PRIVATE).edit().putString("node", noeud).putString("invitation", u.toString()).apply()
+            val p = getSharedPreferences("compte", MODE_PRIVATE)
+            // [2026-12-19] the same link handed again by Android (an invitation serves once): the app, as it is
+            if (u.getQueryParameter("code") in (p.getStringSet("invitations_faites", emptySet()) ?: emptySet())) return withoutAccount()
+            p.edit().putString("node", noeud).putString("invitation", u.toString()).apply()
             return withoutAccount()
         }
         val isLogin = (u.scheme == "c54x" && u.host == "login") ||

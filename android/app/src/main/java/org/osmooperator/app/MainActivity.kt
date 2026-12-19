@@ -624,6 +624,16 @@ class MainActivity : Activity() {
         takeDirect()
         val inv = prefs.getString("invitation", null) ?: return
         prefs.edit().remove("invitation").apply()
+        // [2026-12-19] an invitation serves ONCE: Android hands the same link again (task restored, app updated, the
+        // camera's intent kept) - « invitation inconnue ou déjà utilisée » on each opening. A code already tried: left.
+        val code = try { Uri.parse(inv).getQueryParameter("code") } catch (e: Exception) { null } ?: return
+        val faites = prefs.getStringSet("invitations_faites", emptySet())!!
+        if (code in faites) return
+        val noeudInv = try { Uri.parse(inv).getQueryParameter("noeud") } catch (e: Exception) { null }
+        if (enrolled && noeudInv != null && prefs.getString("sip_domain", "") == noeudInv) {   // already on that node
+            prefs.edit().putStringSet("invitations_faites", faites + code).apply(); return
+        }
+        prefs.edit().putStringSet("invitations_faites", faites + code).apply()
         telPage = "calls"; show("phone")
         useInvitation(inv)
     }
@@ -1753,6 +1763,24 @@ class MainActivity : Activity() {
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        // [2026-12-19] the SMS role refused: Android 15+ refuses it to an app installed from a file (restricted
+        // settings). Say how to unlock it, then « Tout autoriser » goes on by itself (onResume).
+        if (requestCode == 9 && !SmsBox.isDefault(this)) {
+            android.app.AlertDialog.Builder(this)
+                .setTitle("Android refuse l'appli SMS")
+                .setMessage("Android bloque l'appli SMS par défaut pour une appli installée depuis un fichier.\n\n" +
+                    "« Réinstaller par l'appli » : elle se réinstalle elle-même depuis c54x.org, et Android ne bloque plus " +
+                    "(compte gardé). Puis retouchez « Tout autoriser ».\n\nSinon « Ouvrir » : ⋮ en haut à droite, " +
+                    "« Autoriser les paramètres restreints », puis revenez.")
+                .setPositiveButton("Ouvrir") { _, _ ->
+                    toutFaits.remove("sms")
+                    ouvrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
+                }
+                .setNeutralButton("Réinstaller par l'appli") { _, _ -> tout = false; Installeur.installerProxy(this) { toutDire(it) } }
+                .setNegativeButton("Plus tard", null)
+                .show()
+            return
+        }
         if (requestCode == Wan.DEMANDE_VPN) {
             if (resultCode == RESULT_OK) Wan.monter(this) { wanSay(it) }
             else wanSay("VPN refusé : le tunnel WAN reste fermé (rescanner le QR code pour le redemander).")
