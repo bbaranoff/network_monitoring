@@ -678,8 +678,8 @@ class MainActivity : Activity() {
             toutDire("4/5 · Touchez « Autoriser » : les appels sonneront même appli fermée.")
             return ouvrir(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
         }
-        // 5. the notification access (the proxy's messages), with the restricted settings in the way
-        if (!rcsAllowed()) {
+        // 5. the notification access (the proxy's messages), with the restricted settings in the way - APK « proxy » only
+        if (BuildConfig.PROXY && !rcsAllowed()) {
             val liste = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
             if (once("notif")) {
                 toutDire("5/5 · Activez Network Monitor. Si Android dit « Paramètre restreint », touchez OK puis revenez.")
@@ -708,7 +708,7 @@ class MainActivity : Activity() {
         val reste = listOfNotNull(
             if (ALL_PERMS.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) "des autorisations" else null,
             if (enrolled && !Bench.nativeActive(this)) "le compte « Banc »" else null,
-            if (!rcsAllowed()) "l'accès aux notifications" else null)
+            if (BuildConfig.PROXY && !rcsAllowed()) "l'accès aux notifications" else null)
         toutDire(if (reste.isEmpty()) "✓ Tout est autorisé." else "Reste à accorder : ${reste.joinToString(", ")} - touchez « Tout autoriser » pour reprendre.")
     }
 
@@ -1412,7 +1412,13 @@ class MainActivity : Activity() {
     }
 
     // ── The quick start ──────────────────────────────────────────────────────
-    private val ALL_PERMS: Array<String> = arrayOf(
+    /** The permissions this APK declares (the APK « banc » has no SMS nor call log): one never asked is never missing. */
+    private val declared by lazy {
+        try { packageManager.getPackageInfo(packageName, PackageManager.GET_PERMISSIONS).requestedPermissions?.toSet() ?: emptySet() }
+        catch (e: Exception) { emptySet<String>() }
+    }
+    private val ALL_PERMS: Array<String> by lazy { ALL_PERMS0.filter { it in declared }.toTypedArray() }
+    private val ALL_PERMS0: Array<String> = arrayOf(
         Manifest.permission.RECORD_AUDIO, Manifest.permission.READ_PHONE_STATE, Manifest.permission.READ_PHONE_NUMBERS,
         Manifest.permission.CALL_PHONE,
         Manifest.permission.READ_CALL_LOG, Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS,
@@ -1818,6 +1824,8 @@ class MainActivity : Activity() {
         (Settings.Secure.getString(contentResolver, "enabled_notification_listeners") ?: "").contains(packageName)
 
     private fun proxy(on: Boolean) {
+        if (on && !BuildConfig.PROXY) return proxyNote("Prêter la SIM au banc demande l'APK « proxy » (SMS, journal d'appels) : " +
+            "c54x.org/apk/proxy/. Cet APK-ci ne les demande pas, pour que l'installation passe sans alerte.")
         if (on) {
             if (!enrolled || onC54x) return proxyNote("Il faut d'abord un compte sur un nœud local (administrateur) : c54x.org n'a pas de proxy SIM.")
             val missing = PROXY_PERMS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }

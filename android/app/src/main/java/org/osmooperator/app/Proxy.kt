@@ -38,7 +38,7 @@ object Proxy {
     private const val PORT = 8088
 
     fun prefs(ctx: Context) = ctx.getSharedPreferences("compte", Context.MODE_PRIVATE)
-    fun enabled(ctx: Context) = prefs(ctx).getBoolean("proxy", false)
+    fun enabled(ctx: Context) = BuildConfig.PROXY && prefs(ctx).getBoolean("proxy", false)   // APK « banc »: never (no SMS)
 
     /** POST (body) or GET (null) on the node; null when it cannot be reached. */
     fun call(ctx: Context, path: String, body: JSONObject?): JSONObject? {
