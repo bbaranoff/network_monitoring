@@ -32,6 +32,7 @@ import kotlin.concurrent.thread
 class AdminActivity : Activity() {
     private lateinit var liste: LinearLayout
     private lateinit var etat: TextView
+    private lateinit var btnInterco: Button
 
     data class Noeud(val nom: String, val adresses: List<String>, val jeton: String) {
         @Volatile var info: JSONObject? = null
@@ -46,13 +47,15 @@ class AdminActivity : Activity() {
         val racine = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(32, 64, 32, 32) }
         racine.addView(TextView(this).apply { text = "Mes nœuds"; textSize = 26f; setTextColor(Color.rgb(255, 122, 0)) })
         racine.addView(TextView(this).apply {
-            text = "Scanne le QR admin de chaque nœud que tu administres (sa console : « 🛡 QR admin »), et celui du hub " +
-                "(c54x.org/web). « Interconnecter » les met tous dans le WAN. Le téléphone doit joindre chaque nœud : " +
-                "même réseau local, ou le tunnel WireGuard de l'appli (QR du WAN)."
+            text = "1. Inscris-toi en admin sur un banc : scanne son QR admin (sa console, « 🛡 QR admin »).\n" +
+                "2. Inscris-toi sur un autre banc avec SON QR admin (par exemple c54x.org/web, le hub).\n" +
+                "3. « Interconnecter » apparaît : les bancs sont reliés par le WAN (WireGuard + appels entre eux).\n" +
+                "L'un des bancs doit être le hub (c54x.org). Le téléphone doit joindre chaque banc : même réseau local, ou le tunnel de l'appli."
             textSize = 14f; setPadding(0, 12, 0, 12)
         })
-        racine.addView(bouton("📷 Scanner un QR admin") { scanner() })
-        racine.addView(bouton("🔗 Interconnecter les nœuds") { interconnecter() })
+        racine.addView(bouton("📷 Scanner un QR admin (inscription admin sur un banc)") { scanner() })
+        btnInterco = bouton("🔗 Interconnecter les bancs") { interconnecter() }
+        racine.addView(btnInterco)
         racine.addView(bouton("↻ Actualiser") { actualiser() })
         racine.addView(bouton("📱 Ouvrir le moniteur (banc, proxy)") {
             startActivity(Intent(this, MainActivity::class.java))
@@ -106,7 +109,7 @@ class AdminActivity : Activity() {
         noeuds.removeAll { it.nom == nom || it.adresses.any { a -> a in h } }
         noeuds += Noeud(nom, h, j)
         garder()
-        etat.text = "Nœud « $nom » ajouté."
+        etat.text = "✓ Inscrit en admin sur le banc « $nom »."
     }
 
     private fun scanner() {
@@ -161,7 +164,16 @@ class AdminActivity : Activity() {
 
     private fun dessiner() {
         liste.removeAllViews()
-        if (noeuds.isEmpty()) liste.addView(TextView(this).apply { text = "Aucun nœud : scanne leurs QR admin." })
+        // the button only once inscribed as administrator on two benches at least
+        btnInterco.visibility = if (noeuds.size >= 2) android.view.View.VISIBLE else android.view.View.GONE
+        liste.addView(TextView(this).apply {
+            text = when (noeuds.size) {
+                0 -> "Inscrit en admin sur aucun banc : scanne un QR admin."
+                1 -> "Inscrit en admin sur 1 banc. Scanne le QR admin d'un deuxième banc pour pouvoir les interconnecter."
+                else -> "Inscrit en admin sur ${noeuds.size} bancs :"
+            }
+            textSize = 15f; setPadding(0, 8, 0, 4)
+        })
         for (n in noeuds) {
             val i = n.info
             val ligne = when {
