@@ -242,6 +242,11 @@ object Bench {
         if (hooked) return
         hooked = true
         c.addListener(object : CoreListenerStub() {
+            // [2026-12-19] an SMS of the bench: a real SMS of the phone when this app is the default SMS app (Sms.kt)
+            override fun onMessageReceived(core: Core, chatRoom: org.linphone.core.ChatRoom, message: org.linphone.core.ChatMessage) {
+                val a = app ?: return
+                SmsBox.recu(a, message.fromAddress.username ?: "?", message.utf8Text ?: "", true)
+            }
             override fun onCallStateChanged(core: Core, call: Call, state: Call.State?, message: String) {
                 val a = app ?: return
                 if ((state == Call.State.Released || state == Call.State.End || state == Call.State.Error) && appCalls.contains(call))

@@ -279,7 +279,7 @@ class MainActivity : Activity() {
         override fun onMessageReceived(core: Core, chatRoom: ChatRoom, message: ChatMessage) {
             val from = message.fromAddress.username ?: "?"
             val body = message.utf8Text ?: ""
-            if (Bench.native(this@MainActivity)) {                // proxy on: a system notification
+            if (Bench.native(this@MainActivity) && !SmsBox.isDefault(this@MainActivity)) {   // proxy on: a system notification (default SMS app: Sms.kt does it)
                 Bench.notify(this@MainActivity, "SMS de $from", body)
             }
             log("SMS de $from : $body")
@@ -728,6 +728,15 @@ class MainActivity : Activity() {
                 return
             }
         }
+        // 5b. APK « proxy »: the default SMS app - the bench's SMS in the phone's messages (Sms.kt)
+        if (BuildConfig.PROXY && !SmsBox.isDefault(this) && once("sms")) {
+            val rm = getSystemService(android.app.role.RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(android.app.role.RoleManager.ROLE_SMS)) {
+                toutDire("SMS : choisissez Network Monitor comme appli SMS (les SMS du banc deviennent de vrais SMS ; ceux de la SIM aussi passent par elle).")
+                return try { startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS), 9) }
+                    catch (e: Exception) { toutSuite() }
+            }
+        }
         // 6. APK « proxy »: the SIM lent to the bench (SMS, RCS), once the rest is granted
         if (BuildConfig.PROXY && enrolled && !onC54x && !Proxy.enabled(this) && once("proxy")) {
             toutDire("Proxy : les SMS et messages de la SIM vont au banc (numéro dans Téléphone > Intégration).")
@@ -742,6 +751,7 @@ class MainActivity : Activity() {
             if (ALL_PERMS.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) "des autorisations" else null,
             if (enrolled && !Bench.nativeActive(this)) "le compte « Banc »" else null,
             if (BuildConfig.PROXY && !rcsAllowed()) "l'accès aux notifications" else null,
+            if (BuildConfig.PROXY && !SmsBox.isDefault(this)) "l'appli SMS par défaut" else null,
             if (BuildConfig.PROXY && enrolled && !onC54x && !Proxy.enabled(this)) "le proxy de la SIM" else null)
         toutDire(if (reste.isEmpty()) "✓ Tout est autorisé." else "Reste à accorder : ${reste.joinToString(", ")} - touchez « Tout autoriser » pour reprendre.")
     }
