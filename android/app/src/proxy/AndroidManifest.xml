@@ -30,7 +30,7 @@
                 <data android:scheme="mmsto" />
             </intent-filter>
         </service>
-        <activity android:name=".SmsActivity" android:exported="true" android:label="Messages (banc)">
+        <activity android:name=".SmsActivity" android:exported="true" android:label="Messages (banc)" android:icon="@mipmap/ic_sms" android:roundIcon="@mipmap/ic_sms">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

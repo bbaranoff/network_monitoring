@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- [2026-12-19] « Messages (banc) »: a speech bubble with its lines, amber like the beacon's light. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M34,32 h40 a8,8 0 0 1 8,8 v22 a8,8 0 0 1 -8,8 h-22 l-12,10 v-10 h-6 a8,8 0 0 1 -8,-8 v-22 a8,8 0 0 1 8,-8 z"
+        android:fillColor="#FFFFB347"/>
+    <path android:pathData="M38,44 h32 M38,51 h32 M38,58 h20"
+        android:strokeColor="#FF1A1250" android:strokeWidth="3.2" android:strokeLineCap="round"/>
+</vector>

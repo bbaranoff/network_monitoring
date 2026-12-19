@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- [2026-12-19] « Mes nœuds (admin) »: a shield, three benches linked on it. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:pathData="M54,27 L77,35 V53 C77,68 67,77 54,82 C41,77 31,68 31,53 V35 Z"
+        android:fillColor="#FFE5484D"/>
+    <path android:pathData="M54,44 L43,62 M54,44 L65,62 M43,62 L65,62"
+        android:strokeColor="#FFEAF6FF" android:strokeWidth="2.6" android:strokeLineCap="round"/>
+    <path android:pathData="M54,40 m-5,0 a5,5 0 1 0 10,0 a5,5 0 1 0 -10,0" android:fillColor="#FF19E3D2"/>
+    <path android:pathData="M43,62 m-5,0 a5,5 0 1 0 10,0 a5,5 0 1 0 -10,0" android:fillColor="#FF19E3D2"/>
+    <path android:pathData="M65,62 m-5,0 a5,5 0 1 0 10,0 a5,5 0 1 0 -10,0" android:fillColor="#FF19E3D2"/>
+</vector>
