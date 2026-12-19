@@ -64,6 +64,14 @@
                 <data android:scheme="c54x" android:host="auth" />
                 <data android:scheme="c54x" android:host="login" />
             </intent-filter>
+            <!-- [2026-12-19] the QR code of a node (osmo-inscription, « Rejoindre ce nœud » of its console):
+                 osmo://inscription?noeud=<address>&pseudo=<pseudo>&code=<16 characters>, opened by the camera -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="osmo" android:host="inscription" />
+            </intent-filter>
             <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

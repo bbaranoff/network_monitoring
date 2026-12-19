@@ -349,9 +349,9 @@ class LoginActivity : Activity() {
                 .addOnSuccessListener { b ->
                     val u = try { Uri.parse((b.rawValue ?: "").trim()) } catch (e: Exception) { null }
                     val ours = u != null && ((u.scheme == "https" && u.host == Session.NODE && u.path?.startsWith("/app/login") == true) ||
-                        (u.scheme == "c54x" && u.host == "login"))
+                        (u.scheme == "c54x" && u.host == "login") || (u.scheme == "osmo" && u.host == "inscription"))
                     if (ours) handle(Intent(Intent.ACTION_VIEW, u))
-                    else say("Ce QR code n'est pas celui de c54x.org (menu « 📱 QR appli » du site, ou « Rejoindre le nœud » de la console).")
+                    else say("Ce QR code n'est ni celui de c54x.org (menu « 📱 QR appli ») ni une invitation d'un nœud (« Rejoindre ce nœud » de sa console).")
                 }
                 .addOnFailureListener { e -> say("Lecteur de QR code indisponible : ${e.message ?: e.javaClass.simpleName}. " +
                     "L'appareil photo du téléphone ouvre aussi le QR code de la console dans l'appli.") }
@@ -383,6 +383,14 @@ class LoginActivity : Activity() {
     // ── the links ─────────────────────────────────────────────────────────────
     private fun handle(i: Intent?) {
         val u = i?.data ?: return
+        // [2026-12-19] an invitation of a node (its QR code): that node becomes the app's, without a c54x.org
+        // account; MainActivity enrols at once (prefs « invitation », useInvitation)
+        if (u.scheme == "osmo" && u.host == "inscription") {
+            val noeud = u.getQueryParameter("noeud")?.trim() ?: ""
+            if (noeud.isEmpty() || u.getQueryParameter("code").isNullOrEmpty()) return say("Cette invitation n'a pas d'adresse de nœud ou de code.")
+            getSharedPreferences("compte", MODE_PRIVATE).edit().putString("node", noeud).putString("invitation", u.toString()).apply()
+            return withoutAccount()
+        }
         val isLogin = (u.scheme == "c54x" && u.host == "login") ||
             (u.scheme == "https" && u.host == Session.NODE && u.path?.startsWith("/app/login") == true)
         if (isLogin) u.getQueryParameter("jeton")?.let { return jeton(it.trim()) }

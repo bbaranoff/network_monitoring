@@ -225,6 +225,14 @@ class MainActivity : Activity() {
                 else -> "Hors ligne"
             }
             showStatus()
+            // [2026-12-19] installed + signed in = the calls in the native Phone app, by itself: the first time the
+            // account is online, the native mode turns on (permissions, the « Banc » calling account, the redirection).
+            // Once only: turned off by hand (natif_refus), the app never turns it on again by itself.
+            if (state == RegistrationState.Ok && !Bench.native(this@MainActivity)
+                && !prefs.getBoolean("natif_refus", false) && !prefs.getBoolean("natif_auto", false)) {
+                prefs.edit().putBoolean("natif_auto", true).apply()
+                runOnUiThread { natif(true) }
+            }
         }
 
         override fun onCallStateChanged(core: Core, call: Call, state: Call.State?, message: String) {
@@ -425,9 +433,9 @@ class MainActivity : Activity() {
         listOf("calls" to R.id.sub_calls, "msgs" to R.id.sub_msgs, "integ" to R.id.sub_integ)
             .forEach { (k, id) -> findViewById<Button>(id).setOnClickListener { telPage = k; show("phone") } }
         findViewById<EditText>(R.id.proxy_dest).setText(prefs.getString("proxy_dest", "100101"))
-        findViewById<Button>(R.id.btn_natif_on).setOnClickListener { natif(true) }
+        findViewById<Button>(R.id.btn_natif_on).setOnClickListener { prefs.edit().remove("natif_refus").apply(); natif(true) }
         findViewById<Button>(R.id.btn_redirect).setOnClickListener { askRedirection(true) }
-        findViewById<Button>(R.id.btn_natif_off).setOnClickListener { natif(false) }
+        findViewById<Button>(R.id.btn_natif_off).setOnClickListener { prefs.edit().putBoolean("natif_refus", true).apply(); natif(false) }
         findViewById<Button>(R.id.btn_natif_comptes).setOnClickListener { openAccounts() }
         // Téléphone > Intégration: the permissions first (the rest has its own buttons below, ticked when done)
         findViewById<Button>(R.id.q_perms).setOnClickListener {
@@ -518,6 +526,7 @@ class MainActivity : Activity() {
         trunk(null)
         netNote()
         checkAdmin()
+        takeInvitation()                    // a node's QR code scanned on the door: enrolment now
     }
 
     /** The node of the app: c54x.org, unless the user typed another one (an IP: LAN, WireGuard...).
@@ -560,9 +569,18 @@ class MainActivity : Activity() {
     }
 
     /** Back from the door (LoginActivity), signed in: the monitor. */
+    /** [2026-12-19] an invitation scanned on the door (LoginActivity: QR code of a node, or the camera): enrolment now. */
+    private fun takeInvitation() {
+        val inv = prefs.getString("invitation", null) ?: return
+        prefs.edit().remove("invitation").apply()
+        telPage = "calls"; show("phone")
+        useInvitation(inv)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (::prefs.isInitialized) takeInvitation()
         if (intent.getBooleanExtra("moniteur", false)) { signInAsked = false; show(homeTab()); checkAdmin() }
     }
 
