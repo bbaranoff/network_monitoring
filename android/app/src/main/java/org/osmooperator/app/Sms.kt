@@ -138,7 +138,35 @@ class SmsActivity : Activity() {
         corps = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         racine.addView(ScrollView(this).apply { addView(corps) }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(racine)
+        // [2026-12-19] reading the phone's messages: READ_SMS (asked here), or being the default SMS app
+        val manque = arrayOf(android.Manifest.permission.READ_SMS, android.Manifest.permission.SEND_SMS,
+            android.Manifest.permission.RECEIVE_SMS).filter { checkSelfPermission(it) != android.content.pm.PackageManager.PERMISSION_GRANTED }
+        if (manque.isNotEmpty() && !SmsBox.isDefault(this)) {
+            corps.addView(titre("Messages"))
+            corps.addView(TextView(this).apply { text = "Pour lire et envoyer les SMS, Android demande l'autorisation : touchez « Autoriser »." })
+            requestPermissions(manque.toTypedArray(), 1)
+            return
+        }
+        if (!SmsBox.isDefault(this)) racine.addView(Button(this).apply {
+            text = "Recevoir les SMS du banc comme de vrais SMS : devenir l'appli SMS par défaut"; isAllCaps = false
+            setOnClickListener {
+                val rm = getSystemService(android.app.role.RoleManager::class.java)
+                try { startActivityForResult(rm.createRequestRoleIntent(android.app.role.RoleManager.ROLE_SMS), 2) }
+                catch (e: Exception) { android.widget.Toast.makeText(this@SmsActivity, "Android refuse : ${e.message}", android.widget.Toast.LENGTH_LONG).show() }
+            }
+        }, 0)
         if (adresse == null) liste(racine) else fil(racine, adresse!!, intent?.getStringExtra("sms_body") ?: "")
+    }
+
+    override fun onRequestPermissionsResult(code: Int, perms: Array<out String>, res: IntArray) {
+        super.onRequestPermissionsResult(code, perms, res)
+        recreate()
+    }
+
+    @Deprecated("Activity API")
+    override fun onActivityResult(code: Int, res: Int, data: Intent?) {
+        super.onActivityResult(code, res, data)
+        if (code == 2) recreate()
     }
 
     private fun titre(t: String) = TextView(this).apply { text = t; textSize = 20f; setPadding(0, 0, 0, 16) }
