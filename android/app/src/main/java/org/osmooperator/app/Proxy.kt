@@ -64,13 +64,15 @@ object Proxy {
     /** The identity of this phone on the node: its SIP account. */
     fun who(ctx: Context): JSONObject {
         val p = prefs(ctx)
-        return JSONObject().put("user", p.getString("sip_user", "")).put("mdp", p.getString("sip_password", ""))
+        // [2026-12-19] C54x.telPassword: the password may be sealed by the Keystore (sip_password_box, once the
+        // c54x.org telephone is set): the plain « sip_password » is then gone, the node got "" and answered 403
+        return JSONObject().put("user", p.getString("sip_user", "")).put("mdp", C54x.telPassword(ctx))
     }
 
     fun query(ctx: Context): String {
         val p = prefs(ctx)
         fun e(k: String) = URLEncoder.encode(p.getString(k, "") ?: "", "UTF-8")
-        return "user=${e("sip_user")}&mdp=${e("sip_password")}"
+        return "user=${e("sip_user")}&mdp=${URLEncoder.encode(C54x.telPassword(ctx), "UTF-8")}"
     }
 
     /** Announce (or withdraw) this phone as the proxy of the node. */

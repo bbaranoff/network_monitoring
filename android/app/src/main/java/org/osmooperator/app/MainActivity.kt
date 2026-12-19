@@ -714,13 +714,21 @@ class MainActivity : Activity() {
                 return
             }
         }
+        // 6. APK « proxy »: the SIM lent to the bench (SMS, RCS), once the rest is granted
+        if (BuildConfig.PROXY && enrolled && !onC54x && !Proxy.enabled(this) && once("proxy")) {
+            toutDire("Proxy : les SMS et messages de la SIM vont au banc (numéro dans Téléphone > Intégration).")
+            proxy(true)
+            ui.postDelayed({ toutSuite() }, 1500)
+            return
+        }
         // done: what is still missing, in words
         tout = false
         quickNote()
         val reste = listOfNotNull(
             if (ALL_PERMS.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) "des autorisations" else null,
             if (enrolled && !Bench.nativeActive(this)) "le compte « Banc »" else null,
-            if (BuildConfig.PROXY && !rcsAllowed()) "l'accès aux notifications" else null)
+            if (BuildConfig.PROXY && !rcsAllowed()) "l'accès aux notifications" else null,
+            if (BuildConfig.PROXY && enrolled && !onC54x && !Proxy.enabled(this)) "le proxy de la SIM" else null)
         toutDire(if (reste.isEmpty()) "✓ Tout est autorisé." else "Reste à accorder : ${reste.joinToString(", ")} - touchez « Tout autoriser » pour reprendre.")
     }
 
