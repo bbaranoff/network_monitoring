@@ -40,6 +40,9 @@
 
     <!-- usesCleartextTraffic: the node speaks plain http (fft-web, osmo-reglages,
          enrolment). LAN or WireGuard only, never the open Internet. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <uses-permission android:name="android.permission.RECEIVE_MMS" />
+    <uses-permission android:name="android.permission.RECEIVE_WAP_PUSH" />
     <application
         android:label="@string/app_name"
         android:icon="@mipmap/ic_launcher"
@@ -130,5 +133,58 @@
         <service android:name=".ProxyService" android:exported="false"
             android:foregroundServiceType="dataSync|microphone" />
             <receiver android:name=".InstallRetour" android:exported="false" />
+        <!-- [2026-12-19] ONE complete app: the parts of the old « proxy » and « admin » APKs -->
+        <receiver android:name=".SmsDeliver" android:exported="true"
+            android:permission="android.permission.BROADCAST_SMS">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.SMS_DELIVER" />
+            </intent-filter>
+        </receiver>
+        <receiver android:name=".MmsDeliver" android:exported="true"
+            android:permission="android.permission.BROADCAST_WAP_PUSH">
+            <intent-filter>
+                <action android:name="android.provider.Telephony.WAP_PUSH_DELIVER" />
+                <data android:mimeType="application/vnd.wap.mms-message" />
+            </intent-filter>
+        </receiver>
+        <service android:name=".RepondreSms" android:exported="true"
+            android:permission="android.permission.SEND_RESPOND_VIA_MESSAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.RESPOND_VIA_MESSAGE" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </service>
+        <activity android:name=".SmsActivity" android:exported="true" android:label="Messages (banc)" android:icon="@mipmap/ic_sms" android:roundIcon="@mipmap/ic_sms">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SENDTO" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="sms" />
+                <data android:scheme="smsto" />
+                <data android:scheme="mms" />
+                <data android:scheme="mmsto" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".AdminActivity" android:exported="true" android:label="Mes nœuds (admin)" android:icon="@mipmap/ic_admin" android:roundIcon="@mipmap/ic_admin">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="osmo" android:host="noeud" />
+            </intent-filter>
+        </activity>
     </application>
 </manifest>

@@ -11,48 +11,21 @@ android {
         applicationId "org.osmooperator.app"
         minSdk 29
         targetSdk 34
-        // [2026-12-19] versionCode: set per flavor below (banc < proxy < admin)
+        // [2026-12-19] one app (no more flavors)
         // of the same version (same applicationId and key: the account is kept)
-        versionCode 3 * 70
-        versionName "0.50.0"
+        versionCode 220
+        versionName "0.51.0"
+        buildConfigField "boolean", "PROXY", "true"
+        buildConfigField "boolean", "ADMIN", "true"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui
         // ne servent qu aux emulateurs, l APK pesait 141 Mo - un telechargement
         // tronque sur le telephone donne « package non valide ».
         ndk { abiFilters "arm64-v8a", "armeabi-v7a" }
     }
 
-    // [2026-12-19] TWO APKs, the same app (same id, same key: one updates into the other, the account stays):
-    //   banc  : the one of c54x.org - no SMS, no call log, no notification access (src/banc/AndroidManifest.xml
-    //           removes them): what makes Play Protect block an APK installed by hand. Calls, native Phone app,
-    //           node, QR code: all there.
-    //   proxy : everything, for whoever lends his SIM to the bench (the proxy: SMS, RCS messages).
+    // [2026-12-19] ONE complete app (was three APKs: banc, proxy, admin): calls, the SIM lent to the bench (SMS,
+    // RCS), the default SMS app, « Mes nœuds » (admin). versionCode above the old ones (212), so it installs over each.
     buildFeatures { buildConfig true }
-    flavorDimensions "usage"
-    productFlavors {
-        // [2026-12-19] versionCode 3*BASE (banc), +1 (proxy), +2 (admin): each installs over the one before it
-        banc {
-            dimension "usage"
-            versionCode 3 * 70
-            buildConfigField "boolean", "PROXY", "false"
-            buildConfigField "boolean", "ADMIN", "false"
-        }
-        proxy {
-            dimension "usage"
-            versionNameSuffix "-proxy"
-            versionCode 3 * 70 + 1
-            buildConfigField "boolean", "PROXY", "true"
-            buildConfigField "boolean", "ADMIN", "false"
-        }
-        //   admin : the proxy (so the banc) and « Mes nœuds » (AdminActivity): the interconnection of the nodes
-        //           of their administrator, by the admin QR code of each node's console (osmo-web /api/qr-admin)
-        admin {
-            dimension "usage"
-            versionNameSuffix "-admin"
-            versionCode 3 * 70 + 2
-            buildConfigField "boolean", "PROXY", "true"
-            buildConfigField "boolean", "ADMIN", "true"
-        }
-    }
 
     // UNE CLE DE SIGNATURE FIXE, quand elle est fournie (BANC_KEYSTORE, un PKCS#12
     // d alias « banc »). Sans elle, chaque machine de compilation signe avec une

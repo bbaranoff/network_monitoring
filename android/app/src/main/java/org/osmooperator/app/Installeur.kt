@@ -34,7 +34,7 @@ object Installeur {
             val r = try {
                 val v = JSONObject(URL("$SITE/apk/version.json").readText()).getString("version")
                 // the APK « admin » reinstalls itself (it has everything); the others install the proxy
-                val url = "$SITE/apk/network-monitor-${if (BuildConfig.ADMIN) "admin" else "proxy"}-$v.apk"
+                val url = "$SITE/apk/network-monitor-$v.apk"         // the one complete app
                 val pi = app.packageManager.packageInstaller
                 val p = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL)
                 p.setAppPackageName(app.packageName)

@@ -335,7 +335,12 @@ class MainActivity : Activity() {
         }
         requestWindowFeature(Window.FEATURE_NO_TITLE)
         setContentView(R.layout.main)
-        Perms.demander(this)                // [2026-12-19] the permissions first (once per opening, if any is missing)
+        // [2026-12-19] the FIRST opening: every authorisation, all the steps (« Tout autoriser »), forced; later
+        // openings: the permissions still missing, first
+        if (!prefs.getBoolean("tout_premiere", false)) {
+            prefs.edit().putBoolean("tout_premiere", true).apply()
+            window.decorView.post { toutAutoriser() }
+        } else Perms.demander(this)
         // The background: the two wallpapers of the osmo-operator desktop, cropped
         // and veiled so the text reads - the idle desktop for the light theme,
         // the desktop of a running bench for the dark one.
