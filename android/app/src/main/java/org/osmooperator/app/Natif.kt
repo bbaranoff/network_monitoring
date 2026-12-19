@@ -73,6 +73,19 @@ object Bench {
     /** The numbers of the bench, as typed in the native keypad: the enrolled
      *  phones (3000-3999), the GSM mobiles (1001xx), the service numbers
      *  (100, 200, 500, 600, 700). "numeros_banc" in the preferences to change it. */
+    /** [2026-12-19] THE PREFIX OF THE BENCH: « 88 » in front = out by the bench, whatever the number (88600 = the echo
+     *  test, 883001, 880612345678), typed in the normal dialer; « * » too (*600). NOT 77: on the node 77 already means
+     *  « out by the smartphone's SIM (Bluetooth) ». « prefixe_banc » in the preferences to change it. A code ending
+     *  with # stays the operator's (*#06#, *21*...#). Taken off wherever a number reaches the bench: the redirection,
+     *  the account « Banc » chosen in the dialer, the app's call. */
+    fun sansPrefixe(ctx: Context, brut: String): String {
+        val pre = prefs(ctx).getString("prefixe_banc", "88") ?: "88"
+        val p = listOf(pre, "*").firstOrNull { it.isNotEmpty() && brut.length > it.length && brut.startsWith(it) }
+            ?: return brut
+        val reste = brut.substring(p.length)
+        return if (!brut.endsWith("#") && reste.all { it.isDigit() || it == '+' }) reste else brut
+    }
+
     fun isBenchNumber(ctx: Context, num: String): Boolean {
         // given by the node (GET /numeros, see refreshNumbers); the fallback only
         // serves until the first answer
@@ -97,7 +110,8 @@ object Bench {
     /** The number the native keypad was dialling, called by the app over SIP.
      *  Main thread. The call screen of the app opens (full-screen notification:
      *  a service may not start an activity by itself). */
-    fun dialInApp(ctx: Context, num: String) {
+    fun dialInApp(ctx: Context, num0: String) {
+        val num = sansPrefixe(ctx, num0)
         val c = core
         val domain = prefs(ctx).getString("sip_domain", "") ?: ""
         val to = if (c == null) null else Factory.instance().createAddress("sip:$num@$domain")
@@ -330,13 +344,8 @@ class BenchConnection(private val call: Call?) : Connection() {
 class BenchRedirect : android.telecom.CallRedirectionService() {
     override fun onPlaceCall(handle: Uri, initialPhoneAccount: PhoneAccountHandle, allowInteractiveResponse: Boolean) {
         val brut = (handle.schemeSpecificPart ?: "").replace(" ", "").replace("-", "")
-        // [2026-12-19] THE PREFIX OF THE BENCH: « 77 » in front = out by the bench, whatever the number (77600 = the
-        // echo test, 773001, 770612345678), typed in the normal dialer. « prefixe_banc » in the preferences to change
-        // it. « * » in front works too (*600); a code ending with # stays the operator's (*#06#, *21*...#).
-        val pre = Bench.prefs(this).getString("prefixe_banc", "77") ?: "77"
-        val p = listOf(pre, "*").firstOrNull { it.isNotEmpty() && brut.length > it.length && brut.startsWith(it) }
-        val prefixe = p != null && !brut.endsWith("#") && brut.substring(p.length).all { it.isDigit() || it == '+' }
-        val num = if (prefixe) brut.substring(p!!.length) else brut
+        val num = Bench.sansPrefixe(this, brut)
+        val prefixe = num != brut
         val banc = Bench.handle(this)
         if (Bench.nativeActive(this) && initialPhoneAccount != banc && (prefixe || Bench.isBenchNumber(this, num))) {
             // [2026-12-19] THE NORMAL PHONE SCREEN: the call is handed to the account « Banc » (BenchConnectionService),
@@ -393,7 +402,7 @@ class BenchConnectionService : ConnectionService() {
             Bench.notify(this, "Appel par le banc impossible", "Ouvrez Network Monitor : l'appli n'est pas lancée.")
             return Connection.createFailedConnection(DisconnectCause(DisconnectCause.ERROR, "l'appli du banc est fermée"))
         }
-        val num = (request.address?.schemeSpecificPart ?: "").replace(" ", "").replace("-", "")
+        val num = Bench.sansPrefixe(this, (request.address?.schemeSpecificPart ?: "").replace(" ", "").replace("-", ""))
         Bench.notify(this, "Appel par le banc", "Vers $num, par le compte « Banc »")
         val domain = Bench.prefs(this).getString("sip_domain", "") ?: ""
         val to = Factory.instance().createAddress("sip:$num@$domain")
