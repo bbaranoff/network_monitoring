@@ -324,7 +324,32 @@ class BenchConnection(private val call: Call?) : Connection() {
             routed = true
             @Suppress("DEPRECATION")
             setAudioRoute(android.telecom.CallAudioState.ROUTE_EARPIECE)
+            return
         }
+        // [2026-12-19] THE BUTTONS OF THE NATIVE CALL SCREEN (loudspeaker, earpiece, headset, Bluetooth): Telecom
+        // changes its route, but the voice is linphone's - it kept the earpiece. The same device is given to the call.
+        val c = call ?: return
+        val t = when (state?.route) {
+            android.telecom.CallAudioState.ROUTE_SPEAKER -> org.linphone.core.AudioDevice.Type.Speaker
+            android.telecom.CallAudioState.ROUTE_EARPIECE -> org.linphone.core.AudioDevice.Type.Earpiece
+            android.telecom.CallAudioState.ROUTE_WIRED_HEADSET -> org.linphone.core.AudioDevice.Type.Headset
+            android.telecom.CallAudioState.ROUTE_BLUETOOTH -> org.linphone.core.AudioDevice.Type.Bluetooth
+            else -> return
+        }
+        try {
+            val core = Bench.core ?: return
+            val d = core.audioDevices.firstOrNull { it.type == t && it.hasCapability(org.linphone.core.AudioDevice.Capabilities.CapabilityPlay) }
+                ?: (if (t == org.linphone.core.AudioDevice.Type.Headset)
+                    core.audioDevices.firstOrNull { it.type == org.linphone.core.AudioDevice.Type.Headphones } else null)
+                ?: return
+            c.outputAudioDevice = d
+            if (t != org.linphone.core.AudioDevice.Type.Speaker) {
+                core.audioDevices.firstOrNull { it.type == t && it.hasCapability(org.linphone.core.AudioDevice.Capabilities.CapabilityRecord) }
+                    ?.let { c.inputAudioDevice = it }
+            }
+        } catch (e: Exception) { }
+        // the mute button of the native screen, too
+        if (state != null) try { c.microphoneMuted = state.isMuted } catch (e: Exception) { }
     }
 
     override fun onAnswer() { call?.accept() }
