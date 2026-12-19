@@ -24,6 +24,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
+import android.os.Build
 import android.telecom.Connection
 import android.telecom.ConnectionRequest
 import android.telecom.ConnectionService
@@ -328,9 +329,21 @@ class BenchConnection(private val call: Call?) : Connection() {
  *  on untouched. (Emergency numbers never come here: Telecom keeps them.) */
 class BenchRedirect : android.telecom.CallRedirectionService() {
     override fun onPlaceCall(handle: Uri, initialPhoneAccount: PhoneAccountHandle, allowInteractiveResponse: Boolean) {
-        val num = (handle.schemeSpecificPart ?: "").replace(" ", "").replace("-", "")
+        val brut = (handle.schemeSpecificPart ?: "").replace(" ", "").replace("-", "")
+        // [2026-12-19] « * » IN FRONT = OUT BY THE BENCH, whatever the number (*600, *0612345678): typed in the normal
+        // dialer, no menu. (A code ending with # stays the operator's: *#06#, *21*...#.)
+        val prefixe = brut.length > 1 && brut.startsWith("*") && !brut.endsWith("#") && brut.substring(1).all { it.isDigit() || it == '+' }
+        val num = if (prefixe) brut.substring(1) else brut
         val banc = Bench.handle(this)
-        if (Bench.nativeActive(this) && initialPhoneAccount != banc && Bench.isBenchNumber(this, num)) {
+        if (Bench.nativeActive(this) && initialPhoneAccount != banc && (prefixe || Bench.isBenchNumber(this, num))) {
+            // [2026-12-19] THE NORMAL PHONE SCREEN: the call is handed to the account « Banc » (BenchConnectionService),
+            // the native in-call screen shows it. ColorOS / realme / OnePlus only (seen: they start the call on the SIM
+            // anyway), or « appel_dans_appli » in the preferences: the app's own call screen, as before.
+            val m = Build.MANUFACTURER.lowercase()
+            val colorOs = m.contains("oppo") || m.contains("realme") || m.contains("oneplus")
+            if (!colorOs && !Bench.prefs(this).getBoolean("appel_dans_appli", false)) {
+                return redirectCall(Uri.fromParts(PhoneAccount.SCHEME_TEL, num, null), banc, false)
+            }
             // NOT redirectCall(): some systems (ColorOS 12, seen with dumpsys
             // telecom) start the call on the SIM without waiting for the answer,
             // and the new account is ignored. The call of the SIM is CANCELLED,

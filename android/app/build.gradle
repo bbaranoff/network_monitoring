@@ -11,8 +11,8 @@ android {
         applicationId "org.osmooperator.app"
         minSdk 29
         targetSdk 34
-        versionCode 49
-        versionName "0.29.0"
+        versionCode 50
+        versionName "0.30.0"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui
         // ne servent qu aux emulateurs, l APK pesait 141 Mo - un telechargement
         // tronque sur le telephone donne « package non valide ».
@@ -61,7 +61,7 @@ android {
         // warier of a debug APK; an installed debug build of the same key updates to it without uninstalling.
         release {
             minifyEnabled false
-            if (System.getenv("BANC_KEYSTORE")) signingConfig signingConfigs.banc
+            signingConfig System.getenv("BANC_KEYSTORE") ? signingConfigs.banc : signingConfigs.debug
         }
     }
 
