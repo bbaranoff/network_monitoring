@@ -11,10 +11,10 @@ android {
         applicationId "org.osmooperator.app"
         minSdk 29
         targetSdk 34
-        // [2026-12-19] versionCode: banc = 2*BASE, proxy = 2*BASE+1, so the proxy always installs over the banc
+        // [2026-12-19] versionCode: set per flavor below (banc < proxy < admin)
         // of the same version (same applicationId and key: the account is kept)
-        versionCode 2 * 63
-        versionName "0.43.0"
+        versionCode 3 * 64
+        versionName "0.44.0"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui
         // ne servent qu aux emulateurs, l APK pesait 141 Mo - un telechargement
         // tronque sur le telephone donne « package non valide ».
@@ -29,15 +29,28 @@ android {
     buildFeatures { buildConfig true }
     flavorDimensions "usage"
     productFlavors {
+        // [2026-12-19] versionCode 3*BASE (banc), +1 (proxy), +2 (admin): each installs over the one before it
         banc {
             dimension "usage"
+            versionCode 3 * 64
             buildConfigField "boolean", "PROXY", "false"
+            buildConfigField "boolean", "ADMIN", "false"
         }
         proxy {
             dimension "usage"
             versionNameSuffix "-proxy"
-            versionCode 2 * 63 + 1
+            versionCode 3 * 64 + 1
             buildConfigField "boolean", "PROXY", "true"
+            buildConfigField "boolean", "ADMIN", "false"
+        }
+        //   admin : the proxy (so the banc) and « Mes nœuds » (AdminActivity): the interconnection of the nodes
+        //           of their administrator, by the admin QR code of each node's console (osmo-web /api/qr-admin)
+        admin {
+            dimension "usage"
+            versionNameSuffix "-admin"
+            versionCode 3 * 64 + 2
+            buildConfigField "boolean", "PROXY", "true"
+            buildConfigField "boolean", "ADMIN", "true"
         }
     }
 
