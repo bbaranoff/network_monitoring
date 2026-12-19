@@ -11,8 +11,10 @@ android {
         applicationId "org.osmooperator.app"
         minSdk 29
         targetSdk 34
-        versionCode 60
-        versionName "0.40.0"
+        // [2026-12-19] versionCode: banc = 2*BASE, proxy = 2*BASE+1, so the proxy always installs over the banc
+        // of the same version (same applicationId and key: the account is kept)
+        versionCode 2 * 61
+        versionName "0.41.0"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui
         // ne servent qu aux emulateurs, l APK pesait 141 Mo - un telechargement
         // tronque sur le telephone donne « package non valide ».
@@ -34,6 +36,7 @@ android {
         proxy {
             dimension "usage"
             versionNameSuffix "-proxy"
+            versionCode 2 * 61 + 1
             buildConfigField "boolean", "PROXY", "true"
         }
     }
