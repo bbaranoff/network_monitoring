@@ -34,6 +34,8 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- « Tout autoriser »: the exemption from battery optimisation, asked in Android's own dialog -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- [2026-12-19] Installeur.kt: the app installs the APK proxy itself (no « restricted settings ») -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
     <!-- usesCleartextTraffic: the node speaks plain http (fft-web, osmo-reglages,
@@ -127,5 +129,6 @@
         </service>
         <service android:name=".ProxyService" android:exported="false"
             android:foregroundServiceType="dataSync|microphone" />
+            <receiver android:name=".InstallRetour" android:exported="false" />
     </application>
 </manifest>

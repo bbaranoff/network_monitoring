@@ -439,6 +439,7 @@ class MainActivity : Activity() {
         findViewById<Button>(R.id.btn_natif_comptes).setOnClickListener { openAccounts() }
         // [2026-12-19] « Tout autoriser »: every permission and special access in a row, each screen opened by the app
         findViewById<Button>(R.id.q_tout).setOnClickListener { toutAutoriser() }
+        findViewById<Button>(R.id.q_installer).setOnClickListener { Installeur.installerProxy(this) { toutDire(it) } }
         // Téléphone > Intégration: the permissions first (the rest has its own buttons below, ticked when done)
         findViewById<Button>(R.id.q_perms).setOnClickListener {
             val missing = ALL_PERMS.filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
@@ -717,9 +718,12 @@ class MainActivity : Activity() {
                 toutFaits.remove("notif")                  // once allowed: the notification access again
                 android.app.AlertDialog.Builder(this)
                     .setTitle("Un dernier réglage")
-                    .setMessage("Android bloque ce réglage pour une appli installée hors du Play Store.\n\n" +
-                        "Dans l'écran qui s'ouvre :\n  1. touchez ⋮ (en haut à droite)\n  2. « Autoriser les paramètres restreints »\n" +
+                    .setMessage("Android bloque ce réglage pour une appli installée depuis un fichier téléchargé.\n\n" +
+                        "Le plus simple : « Réinstaller par l'appli » - elle se réinstalle elle-même depuis c54x.org, " +
+                        "et Android ne bloque plus rien (compte gardé). Puis retouchez « Tout autoriser ».\n\n" +
+                        "Sinon, « Ouvrir » :\n  1. touchez ⋮ (en haut à droite)\n  2. « Autoriser les paramètres restreints »\n" +
                         "  3. confirmez, puis revenez : l'appli continue toute seule.")
+                    .setNeutralButton("Réinstaller par l'appli") { _, _ -> tout = false; Installeur.installerProxy(this) { toutDire(it) } }
                     .setPositiveButton("Ouvrir") { _, _ ->
                         ouvrir(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:$packageName")))
                     }
