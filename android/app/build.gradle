@@ -13,8 +13,8 @@ android {
         targetSdk 34
         // [2026-12-19] one app (no more flavors)
         // of the same version (same applicationId and key: the account is kept)
-        versionCode 222
-        versionName "0.53.0"
+        versionCode 223
+        versionName "0.54.0"
         buildConfigField "boolean", "PROXY", "true"
         buildConfigField "boolean", "ADMIN", "true"
         // Les telephones seulement (ARM 64 et 32 bits) : avec x86 et x86_64, qui

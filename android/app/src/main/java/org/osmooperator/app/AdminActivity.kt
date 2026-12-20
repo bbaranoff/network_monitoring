@@ -7,6 +7,9 @@
 //   GET  /admin/code     -> the hub's turning code {code, reste, hub: "https://c54x.org"}
 //   POST /admin/agreger  {code, hub} -> the node runs osmo-agreger: it joins the WAN
 // « Interconnecter » asks the hub for the code, then each node not yet in the WAN joins it.
+// [2026-12-20] ALL BY WIREGUARD: the hub's admin QR code also puts the phone in the tunnel (its code, Wan.rejoindre);
+// a node's 10.99.0.x (/admin/etat « wan ») is kept with its addresses and tried first while the tunnel is up, so the
+// app talks to the nodes - and has them join each other - through the WAN, not over their public or local address.
 package org.osmooperator.app
 
 import android.app.Activity
@@ -34,7 +37,7 @@ class AdminActivity : Activity() {
     private lateinit var etat: TextView
     private lateinit var btnScan: Button
 
-    data class Noeud(val nom: String, val adresses: List<String>, val jeton: String) {
+    data class Noeud(val nom: String, var adresses: List<String>, val jeton: String) {
         @Volatile var info: JSONObject? = null
         @Volatile var joignable: String? = null
     }
@@ -50,7 +53,7 @@ class AdminActivity : Activity() {
             text = "1. Ouvre la page web de ton premier banc, connecté en admin : la boîte « 🛡 QR admin ». Scanne-la.\n" +
                 "2. « ➕ Connecter un autre banc » : scanne le QR admin de la page web de l'autre banc ; il est relié au premier.\n" +
                 "3. ✕ sur un banc relié : la liaison est défaite.\n" +
-                "Les liaisons passent par le hub (c54x.org) : son QR admin doit être l'un des deux. Le téléphone doit joindre chaque banc (même réseau, ou le tunnel de l'appli)."
+                "Les liaisons passent par le hub (c54x.org) : son QR admin doit être l'un des deux. Le QR admin du hub met aussi le téléphone dans le tunnel WireGuard : les bancs sont ensuite joints par le WAN (10.99.0.x)."
             textSize = 14f; setPadding(0, 12, 0, 12)
         })
         // [2026-12-19] the first bench, then « connect another bench »: each by the admin QR code of its web page
@@ -130,16 +133,11 @@ class AdminActivity : Activity() {
         if (!ajouter(t)) return actualiser()
         val n = noeuds.last()
         if (noeuds.size >= 2) interconnecter() else actualiser()
-        if (Wan.configure(this)) {
-            if (Wan.etat != com.wireguard.android.backend.Tunnel.State.UP) Wan.monter(this) { etat.text = it }
-            return
-        }
+        if (Wan.configure(this)) return tunnelAvec(JSONObject()) { etat.text = it }
         thread {
             val (c, d) = try { appel(n, "/admin/code") } catch (e: Exception) { return@thread }
-            val code = d.optString("code")
-            if (c != 200 || !Regex("\\d{6}").matches(code)) return@thread    // not the hub: no tunnel from this one
-            val hub = d.optString("hub", "https://c54x.org").removePrefix("https://").removePrefix("http://").substringBefore('/')
-            runOnUiThread { Wan.rejoindre(this, "osmo://wan?c=$code&h=$hub") { etat.text = it } }
+            if (c != 200 || !Regex("\\d{6}").matches(d.optString("code"))) return@thread    // not the hub: no tunnel from this one
+            tunnelAvec(d) { etat.text = it }
         }
     }
 
@@ -162,7 +160,9 @@ class AdminActivity : Activity() {
     // ── talking to a node (its app port 8081, each of its addresses in turn) ──
     private fun appel(n: Noeud, chemin: String, corps: JSONObject? = null, attente: Int = 8000): Pair<Int, JSONObject> {
         var derniere: Exception? = null
-        val essais = listOfNotNull(n.joignable) + n.adresses.filter { it != n.joignable }
+        // [2026-12-20] through WireGuard first: with the app's tunnel up, the node's 10.99.0.x before anything else
+        val wg = if (Wan.etat == com.wireguard.android.backend.Tunnel.State.UP) n.adresses.filter { it.startsWith("10.99.") } else emptyList()
+        val essais = (wg + listOfNotNull(n.joignable) + n.adresses).distinct()
         for (a in essais) {
             try {
                 val base = if (a.startsWith("https://")) a else "http://${if (a.contains(':')) a else "$a:8081"}"
@@ -183,12 +183,30 @@ class AdminActivity : Activity() {
         throw derniere ?: IllegalStateException("aucune adresse")
     }
 
+    /** A node in the WAN: its 10.99.0.x is kept among its addresses, so the app reaches it through the tunnel. */
+    @Synchronized private fun retenirWg(n: Noeud, etat: JSONObject) {
+        val wan = if (etat.isNull("wan")) "" else etat.optString("wan").substringBefore('/')
+        if (!Regex("^10\\.99\\.0\\.\\d{1,3}$").matches(wan) || wan in n.adresses) return
+        n.adresses = listOf(wan) + n.adresses
+        runOnUiThread { garder() }
+    }
+
+    /** No tunnel on the phone yet: the hub's code (just asked) gives it, like the osmo://wan QR code. */
+    private fun tunnelAvec(code: JSONObject, dire: (String) -> Unit) {
+        if (Wan.configure(this)) {
+            if (Wan.etat != com.wireguard.android.backend.Tunnel.State.UP) runOnUiThread { Wan.monter(this, dire) }
+            return
+        }
+        val hub = code.optString("hub", "https://c54x.org").removePrefix("https://").removePrefix("http://").substringBefore('/')
+        runOnUiThread { Wan.rejoindre(this, "osmo://wan?c=${code.optString("code")}&h=$hub", dire) }
+    }
+
     private fun actualiser() {
         dessiner()
         for (n in noeuds) thread {
             n.info = try {
                 val (c, d) = appel(n, "/admin/etat")
-                if (c == 200) d else JSONObject().put("erreur", d.optString("erreur", "HTTP $c"))
+                if (c == 200) d.also { retenirWg(n, it) } else JSONObject().put("erreur", d.optString("erreur", "HTTP $c"))
             } catch (e: Exception) { JSONObject().put("erreur", "injoignable (${n.adresses.joinToString()})") }
             runOnUiThread { dessiner() }
         }
@@ -285,6 +303,7 @@ class AdminActivity : Activity() {
                 if (c != 200 || !Regex("\\d{6}").matches(code.optString("code")))
                     return@thread dire("Le hub ne donne pas son code : ${code.optString("erreur", "HTTP $c")}")
                 dire("Code du hub ${hub.nom} reçu.")
+                tunnelAvec(code) { dire(it) }                // the phone in the tunnel too, to reach the nodes by WireGuard
                 val faire = noeuds.filter { it !== hub && it.info?.has("erreur") == false && it.info?.isNull("wan") == true }
                 for (n in noeuds) if (n !== hub && !faire.contains(n))
                     dire("${n.nom} : " + if (n.info?.has("erreur") == true) "injoignable, passé" else "déjà dans le WAN")
@@ -293,7 +312,10 @@ class AdminActivity : Activity() {
                     val (r, d) = try { appel(n, "/admin/agreger", JSONObject().put("code", code.getString("code"))
                         .put("hub", code.optString("hub", "https://c54x.org")), 200000) }
                         catch (e: Exception) { -1 to JSONObject().put("erreur", e.message ?: "injoignable") }
-                    if (r == 200 && d.optBoolean("ok")) dire("✓ ${n.nom} dans le WAN : ${d.optJSONObject("etat")?.optString("wan")}")
+                    if (r == 200 && d.optBoolean("ok")) {
+                        d.optJSONObject("etat")?.let { retenirWg(n, it) }
+                        dire("✓ ${n.nom} dans le WAN (WireGuard) : ${d.optJSONObject("etat")?.optString("wan")}")
+                    }
                     else dire("✗ ${n.nom} : ${d.optString("erreur").ifEmpty { d.optString("sortie").takeLast(300) }}")
                 }
                 if (faire.isEmpty()) dire("Rien à faire : tous les nœuds joignables sont déjà dans le WAN.")
