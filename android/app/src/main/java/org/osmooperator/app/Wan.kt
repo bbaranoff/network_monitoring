@@ -7,6 +7,11 @@
 // 10.99.0.N (N >= 10), the hub's key and endpoint. The tunnel is then brought up by the official WireGuard
 // library (GoBackend, a VpnService: Android asks the user once). Only 10.99.0.0/24 goes in the tunnel; the rest of
 // the phone's traffic does not change. The nodes are then reachable at their 10.99.0.x (10.99.0.2 = the bench).
+//
+// [2026-12-20] THE CLIENT OF c54x.org (signed in, no QR code): the app asks the hub's console for its tunnel with its
+// session (POST m.c54x.org/web/api/wan {cle, nom}); the hub gives an address of 10.99.0.128..254. Such a client
+// reaches nothing through it by default; only the benches the administrator of c54x.org opened (« Mes nœuds », 🔓)
+// let it in, as a user (spectra, bench, enrolment, SIP). Signing out forgets this tunnel.
 package org.osmooperator.app
 
 import android.app.Activity
@@ -40,6 +45,35 @@ object Wan {
     fun configure(ctx: Context) = prefs(ctx).contains("wan_adresse")
     fun adresse(ctx: Context) = prefs(ctx).getString("wan_adresse", "") ?: ""
     fun estLienWan(u: Uri?) = u != null && u.scheme == "osmo" && u.host == "wan"
+    /** The tunnel was given to a client of c54x.org (not by the admin's code). */
+    fun estClient(ctx: Context) = prefs(ctx).getBoolean("wan_client", false)
+    /** The benches the administrator opened to the clients, as the hub said: « n3 10.99.0.3, ... ». */
+    fun ouverts(ctx: Context) = prefs(ctx).getString("wan_ouverts", "") ?: ""
+
+    /** A signed-in client of c54x.org: its tunnel, asked with the session (off the main thread). null: done; else why not. */
+    fun client(ctx: Context): String? {
+        if (!Session.valid(ctx)) return "pas connecté à c54x.org"
+        return try {
+            val kp = KeyPair()
+            val r = C54x.call(ctx, "wan", JSONObject().put("cle", kp.publicKey.toBase64())
+                .put("nom", "${Build.MANUFACTURER} ${Build.MODEL}".take(40)), 20000)
+            val d = r.json
+            if (!r.ok || d == null || !d.optBoolean("ok")) return "WAN : " + r.why()
+            val ouv = d.optJSONArray("noeuds")
+            val liste = (0 until (ouv?.length() ?: 0)).joinToString(", ") {
+                val o = ouv!!.getJSONObject(it); "n${o.optInt("n")} ${o.optString("adresse")}" }
+            prefs(ctx).edit()
+                .putString("wan_cle_box", Session.seal(kp.privateKey.toBase64()))
+                .putString("wan_adresse", d.getString("adresse"))
+                .putString("wan_hub_cle", d.getString("hub_cle"))
+                .putString("wan_endpoint", d.getString("endpoint"))
+                .putString("wan_reseau", d.optString("reseau", "10.99.0.0/24"))
+                .putBoolean("wan_client", true)
+                .putString("wan_ouverts", liste)
+                .apply()
+            null
+        } catch (e: Exception) { "WAN : ${e.message ?: e.javaClass.simpleName}" }
+    }
 
     /** The QR code osmo://wan: the key pair, the hub's answer, then the tunnel. dire: one line for the user (UI thread). */
     fun rejoindre(act: Activity, lien: String, dire: (String) -> Unit) {
@@ -70,6 +104,7 @@ object Wan {
                         .putString("wan_hub_cle", d.getString("hub_cle"))
                         .putString("wan_endpoint", d.getString("endpoint"))
                         .putString("wan_reseau", d.optString("reseau", "10.99.0.0/24"))
+                        .putBoolean("wan_client", false).remove("wan_ouverts")
                         .apply()
                     null
                 }
@@ -126,6 +161,6 @@ object Wan {
     fun oublier(ctx: Context) {
         descendre(ctx)
         prefs(ctx).edit().remove("wan_cle_box").remove("wan_adresse").remove("wan_hub_cle").remove("wan_endpoint")
-            .remove("wan_reseau").apply()
+            .remove("wan_reseau").remove("wan_client").remove("wan_ouverts").apply()
     }
 }

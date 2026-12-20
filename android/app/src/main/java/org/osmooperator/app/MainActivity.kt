@@ -604,7 +604,22 @@ class MainActivity : Activity() {
     private fun takeWan() {
         val l = prefs.getString("wan_lien", null)
         if (l != null) { prefs.edit().remove("wan_lien").apply(); return Wan.rejoindre(this, l) { wanSay(it) } }
-        if (Wan.configure(this) && Wan.etat != com.wireguard.android.backend.Tunnel.State.UP) Wan.monter(this) { wanSay(it) }
+        if (Wan.configure(this)) {
+            if (Wan.etat != com.wireguard.android.backend.Tunnel.State.UP) Wan.monter(this) { wanSay(it) }
+            return
+        }
+        // [2026-12-20] signed in to c54x.org: the client's tunnel, without any QR code (the benches the admin opened)
+        if (Session.valid(this)) thread {
+            val r = Wan.client(this)
+            runOnUiThread {
+                if (r != null) log(r)
+                else {
+                    val o = Wan.ouverts(this)
+                    log("WAN : client ${Wan.adresse(this)} - " + if (o.isEmpty()) "aucun banc ouvert aux clients pour l'instant" else "bancs ouverts : $o")
+                    Wan.monter(this) { wanSay(it) }
+                }
+            }
+        }
     }
 
     /** [2026-12-19] the door's « Mon nœud » with an identifiant and a password: the SIP account on that node, now. */
@@ -890,6 +905,7 @@ class MainActivity : Activity() {
         thread { Session.signOutRemote(v) }
         Session.clear(this)
         C54x.setAdmin(this, false)
+        if (Wan.estClient(this)) Wan.oublier(this)  // [2026-12-20] the client's tunnel goes with the account
         if (::tel.isInitialized) tel.forget()
         if (C54x.telForget(this)) {                 // its telephone goes with it
             core.calls.forEach { it.terminate() }

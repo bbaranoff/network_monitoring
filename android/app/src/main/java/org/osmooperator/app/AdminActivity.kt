@@ -133,7 +133,7 @@ class AdminActivity : Activity() {
         if (!ajouter(t)) return actualiser()
         val n = noeuds.last()
         if (noeuds.size >= 2) interconnecter() else actualiser()
-        if (Wan.configure(this)) return tunnelAvec(JSONObject()) { etat.text = it }
+        if (Wan.configure(this) && !Wan.estClient(this)) return tunnelAvec(JSONObject()) { etat.text = it }
         thread {
             val (c, d) = try { appel(n, "/admin/code") } catch (e: Exception) { return@thread }
             if (c != 200 || !Regex("\\d{6}").matches(d.optString("code"))) return@thread    // not the hub: no tunnel from this one
@@ -193,6 +193,8 @@ class AdminActivity : Activity() {
 
     /** No tunnel on the phone yet: the hub's code (just asked) gives it, like the osmo://wan QR code. */
     private fun tunnelAvec(code: JSONObject, dire: (String) -> Unit) {
+        // a client's tunnel (c54x.org account) is replaced by the admin's, which reaches every bench
+        if (Wan.estClient(this) && code.has("code")) Wan.oublier(this)
         if (Wan.configure(this)) {
             if (Wan.etat != com.wireguard.android.backend.Tunnel.State.UP) runOnUiThread { Wan.monter(this, dire) }
             return
@@ -259,11 +261,34 @@ class AdminActivity : Activity() {
                 textSize = 15f
             }, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
             val n = b.optInt("n")
+            // [2026-12-20] 🔓 / 🔒: this bench open or not to the clients of c54x.org (their tunnel, the hub's firewall)
+            if (n >= 2) ligne.addView(Button(this).apply {
+                val ouvert = b.optBoolean("ouvert")
+                text = if (ouvert) "🔓" else "🔒"; isAllCaps = false
+                contentDescription = if (ouvert) "ouvert aux clients" else "fermé aux clients"
+                setOnClickListener { ouvrir(n, !ouvert) }
+            })
             if (n >= 2) ligne.addView(Button(this).apply {
                 text = "✕"; isAllCaps = false
                 setOnClickListener { oublierLiaison(n, "n$n ${b.optString("nom")} (indicatif ${b.optString("indicatif")})") }
             })
             liste.addView(ligne)
+        }
+    }
+
+    /** 🔓/🔒: opens or closes bench n to the clients of c54x.org (the hub: /admin/ouvrir, its firewall). */
+    private fun ouvrir(n: Int, ouvert: Boolean) {
+        val hub = noeuds.firstOrNull { it.info?.optBoolean("hub") == true } ?: return
+        etat.text = if (ouvert) "Ouverture du banc n$n aux clients…" else "Fermeture du banc n$n aux clients…"
+        thread {
+            val t = try {
+                val (c, d) = appel(hub, "/admin/ouvrir", JSONObject().put("n", n).put("ouvert", ouvert), 20000)
+                if (c == 200 && d.optBoolean("ok"))
+                    if (ouvert) "🔓 Banc n$n ouvert : les clients de c54x.org le joignent par leur tunnel (en utilisateurs)."
+                    else "🔒 Banc n$n fermé aux clients : ils n'ont plus que c54x.org."
+                else "✗ ${d.optString("erreur", "HTTP $c")}"
+            } catch (e: Exception) { "✗ hub injoignable : ${e.message}" }
+            runOnUiThread { etat.text = t; actualiser() }
         }
     }
 
