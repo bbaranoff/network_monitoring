@@ -67,13 +67,20 @@ class AdminActivity : Activity() {
         setContentView(ScrollView(this).apply { addView(racine) })
         Perms.demander(this)
         charger()
-        intent?.data?.let { if (ajouter(it.toString()) && noeuds.size >= 2) interconnecter() }
+        intent?.data?.let { apresScan(it.toString()) }
         actualiser()
     }
 
     override fun onNewIntent(i: Intent) {
         super.onNewIntent(i)
-        i.data?.let { if (ajouter(it.toString()) && noeuds.size >= 2) interconnecter() else actualiser() }
+        i.data?.let { apresScan(it.toString()) }
+    }
+
+    @Deprecated("Activity result API not used in this app")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == Wan.DEMANDE_VPN)
+            if (resultCode == RESULT_OK) Wan.monter(this) { etat.text = it } else etat.text = "VPN refusé : pas de tunnel WAN."
     }
 
     private fun bouton(t: String, f: () -> Unit) = Button(this).apply {
@@ -116,6 +123,26 @@ class AdminActivity : Activity() {
         return true
     }
 
+    /** An admin QR code scanned (or opened): the bench is kept; a second one is linked at once; and the QR admin of the
+     *  hub (c54x.org) also gives the phone its WireGuard (2026-12-20): with the admin jeton the app asks the hub for its
+     *  turning code (/admin/code), then joins the WAN like the osmo://wan QR code (Wan.rejoindre). */
+    private fun apresScan(t: String) {
+        if (!ajouter(t)) return actualiser()
+        val n = noeuds.last()
+        if (noeuds.size >= 2) interconnecter() else actualiser()
+        if (Wan.configure(this)) {
+            if (Wan.etat != com.wireguard.android.backend.Tunnel.State.UP) Wan.monter(this) { etat.text = it }
+            return
+        }
+        thread {
+            val (c, d) = try { appel(n, "/admin/code") } catch (e: Exception) { return@thread }
+            val code = d.optString("code")
+            if (c != 200 || !Regex("\\d{6}").matches(code)) return@thread    // not the hub: no tunnel from this one
+            val hub = d.optString("hub", "https://c54x.org").removePrefix("https://").removePrefix("http://").substringBefore('/')
+            runOnUiThread { Wan.rejoindre(this, "osmo://wan?c=$code&h=$hub") { etat.text = it } }
+        }
+    }
+
     private fun scanner() {
         val opts = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         try {
@@ -126,8 +153,7 @@ class AdminActivity : Activity() {
                     if (Wan.estLienWan(u)) {
                         // the WAN QR code here too: the app's own tunnel, to reach the nodes
                         Wan.rejoindre(this, t) { etat.text = it }
-                    } else if (ajouter(t) && noeuds.size >= 2) interconnecter()     // another bench: linked at once
-                    else actualiser()
+                    } else apresScan(t)
                 }
                 .addOnFailureListener { e -> etat.text = "Lecteur de QR code indisponible : ${e.message}" }
         } catch (e: Exception) { etat.text = "Lecteur de QR code indisponible : ${e.message}" }
